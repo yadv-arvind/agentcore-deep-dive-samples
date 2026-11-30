@@ -339,6 +339,7 @@ Short-term events and long-term records are stored inside AgentCore Memory, in t
 | Question | Answer | In this sample |
 |:---------|:-------|:---------------|
 | Where is the data? | Storage managed by the service, reachable only through the Memory APIs | `devagent_memory` in your region |
+| How are records stored and searched? | Long-term records are embedded as vectors. `RetrieveMemoryRecords` ranks them by the cosine similarity of embedding vectors. AWS does not name the vector store or the embedding model, and documents no setting to choose either. Short-term events are not embedded: you list them by session. | `relevance_score: 0.3` drops weak matches. A score is not a percentage match. |
 | Can I set retention? | Events: `eventExpiryDuration`, 3 to 365 days. Records: `recordExpiryDurationDays` per strategy. | Events 30 days. Records not set. |
 | Is it encrypted at rest? | Yes, by default. `encryptionKeyArn` sets a customer managed KMS key. | Default key |
 | Who can read it? | IAM, optionally scoped to namespaces with `bedrock-agentcore:namespace` | Not scoped. Separation between developers is application logic. |

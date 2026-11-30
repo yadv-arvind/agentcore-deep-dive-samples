@@ -12,6 +12,21 @@ Where [`03-memory`](../README.md)'s short-term and long-term memory is stored, w
 
 You cannot point Memory at your own Amazon S3 bucket or Amazon DynamoDB table. The data is reachable only through the Memory APIs.
 
+## How records are stored and searched
+
+The two kinds of memory are read in different ways:
+
+| | Short-term events | Long-term records |
+|:-|:------------------|:------------------|
+| Read with | `ListEvents`, `GetEvent`, `ListSessions` | `RetrieveMemoryRecords` for search, and `ListMemoryRecords` and `GetMemoryRecord` |
+| How | By actor and session, in order, as the conversation happened | Semantic search over the records in a namespace |
+| Ranking | None | A relevance score derived from the cosine similarity of embedding vectors. It is not a percentage match. |
+| Results | Every event in the session, paginated | `topK` results, 10 by default and at most 100 |
+
+So long-term records are embedded as vectors and searched by vector similarity. The AWS documentation describes the service as fully managed. It does not name the vector store or the embedding model, and documents no setting to choose either for built-in or override strategies. A self-managed strategy can extract with any model and integrate external systems, but its records are still written to Memory with `BatchCreateMemoryRecords`.
+
+In this sample, `Memory.recall` asks for `top_k: 6` and drops records scoring below `relevance_score: 0.3`. Because the score is a similarity, not a percentage, tune the threshold by looking at real scores, not by picking a round number.
+
 ## What you can configure
 
 | Control | Setting | In this sample |
@@ -26,7 +41,7 @@ You cannot point Memory at your own Amazon S3 bucket or Amazon DynamoDB table. T
 
 ## Encryption and access
 
-- **At rest.** Memory encrypts events and records by default. Set `encryptionKeyArn` to use a customer managed KMS key instead. With your own key you control rotation, every use of the key is logged in AWS CloudTrail, and disabling the key cuts off access to the data.
+- **At rest.** Memory encrypts events and records by default. Set `encryptionKeyArn` to use a customer managed KMS key instead. With your own key you control rotation, every use of the key is logged in AWS CloudTrail, and disabling the key cuts off access to the data. Event metadata, the key-value pairs used to filter `ListEvents`, is not encrypted with the customer managed key, so never put sensitive values in it.
 - **In transit.** Every Memory API call uses TLS.
 - **Access.** IAM controls every call. Separation between actors comes from the application and its namespaces, unless the IAM policies add namespace conditions. In this sample, keeping Alice's preferences from Bob is application logic, not IAM.
 
