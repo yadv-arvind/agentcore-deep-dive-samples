@@ -12,7 +12,7 @@ Give the coding agents from [`02-code-interpreter`](../02-code-interpreter/) dur
 | Complexity  | Intermediate |
 
 > [!NOTE]
-> Steps 2, 4 and 5 and Experiment 1 were run against a deployed stack, and their output is shown below. Step 3 and Experiments 2 and 3 have not been run. The run found that a developer's preference could reach the shared repository memory, and that the intake agent could invent preferences. Both are fixed. The output in Steps 4 and 5 is from before the fixes, and [What the run found](docs/findings.md) has a deployed run after them.
+> Every step and experiment was run against a deployed stack, and their output is shown here and in [`docs/experiments.md`](docs/experiments.md). The run found that a developer's preference could reach the shared repository memory, and that the intake agent could invent preferences. Both are fixed. The output in Steps 4 and 5 is from before the fixes, and [What the run found](docs/findings.md) has a deployed run after them.
 
 ## Overview
 
@@ -122,7 +122,9 @@ The script writes one preference event for a throwaway actor, then polls until t
 uv run --no-project --with "bedrock-agentcore>=1.18.1" --with pyyaml python scripts/memory_records.py time
 ```
 
-Note the time it prints, and leave at least that long between jobs in Step 4. A job never sees what it wrote itself. In the run below, every record appeared 60 to 70 seconds after its event.
+In the run for this README, the record appeared after about 74 seconds. [Experiment 3](docs/experiments.md#experiment-3-write-then-read-at-once) shows the output.
+
+Leave at least that long between jobs in Step 4. A job never sees what it wrote itself. In the jobs below, every record appeared 60 to 75 seconds after its event.
 
 ### 4. Run three jobs as one developer
 
@@ -259,7 +261,7 @@ The episode record runs in code after `verify.py`, so the repository learns from
 
 ### Why short-term memory is still needed
 
-A Runtime session keeps state in its microVM, but only until the idle timeout or the session's maximum lifetime. Memory events outlive both. A new intake agent in the same session restores its history from them, and `history_restored` in the `memory_recalled` and `feedback_recorded` events counts those messages. Events are also the only input to the long-term strategies.
+A Runtime session keeps state in its microVM, but only until the idle timeout or the session's maximum lifetime. Memory events outlive both. A new intake agent in the same session restores its history from them, and `history_restored` in the `memory_recalled` and `feedback_recorded` events counts those messages. In [Experiment 2](docs/experiments.md#experiment-2-a-rejected-approach), feedback sent after the job's microVM was gone, when `status` returned `unknown`, still restored 2 messages: the request and the reply. Events are also the only input to the long-term strategies.
 
 ### New events and actions
 

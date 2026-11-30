@@ -70,7 +70,14 @@ Expect `{"status": "unknown", "events": []}`. Then reject the change as a reposi
 agentcore invoke --session-id memory-session-alice-000000000000000011 '{"action":"feedback","developer":"dev-alice","scope":"repo","text":"I rejected the rate limiting change because it added a dependency. Rate limiting in shop-api must use only the standard library."}'
 ```
 
-`history_restored` above 0 shows short-term memory outliving the microVM: the new microVM rebuilt the intake agent's conversation from Memory events.
+`history_restored` above 0 shows short-term memory outliving the microVM: the new microVM rebuilt the intake agent's conversation from Memory events. In this run, about six minutes after the job ended:
+
+```text
+{"status": "unknown", "events": []}
+{"event": "feedback_recorded", "actors": ["dev-alice", "repo:yadv-arvind_shop-api"], "history_restored": 2}
+```
+
+The job's in-memory state was gone, and the intake agent still restored its 2 messages, the request and the reply. The feedback went to both actors, and there was no `reply_unexpected`.
 
 Wait for the extraction time from Step 3, then ask again in a new session, as another developer:
 
@@ -78,14 +85,69 @@ Wait for the extraction time from Step 3, then ask again in a new session, as an
 agentcore invoke --session-id memory-session-bob-00000000000000000002 --stream '{"action":"run","developer":"dev-bob","request":"Add rate limiting to POST /items, with a test"}'
 ```
 
-Expect the rejection in `conventions`, and a spec that uses no new package. The `feedback_recorded` event names both actors, and its `history_restored` counts the intake messages restored from the earlier job in the same session.
+Expect the rejection in `conventions`, and a spec that uses no new package. You should see events like these, trimmed. The run took about 57 seconds:
+
+```text
+{"event": "memory_recalled", "history_restored": 0, "preferences": ["The user requested a change adding a GET /items/most-expensive endpoint, along with a test for it."], "conventions": ["The user requested a change to the repository yadv-arvind/shop-api to add rate limiting to the POST /items endpoint and a test for rate limiting on 2026-11-30. Tests failed because the fastapi-limiter library was not installed, and the assistant was unable to install it. A reviewer named dev-alice rejected the change because it added a dependency. The user's team requires that rate limiting in the yadv-arvind/shop-api repository use only the standard library, with no added dependencies.", "The GET /items/count change to yadv-arvind/shop-api was verified ...", ...]}
+{"event": "spec_ready", "tasks": ["Implement rate limiter function", "Apply rate limiter to POST /items endpoint", "Add test for rate limiting"]}
+{"event": "lesson_recorded", "lesson": "Tests use FastAPI's TestClient and reset _items and _rate_limiter in each test."}
+{"event": "changes", "diff": "+from typing import Dict\n+import time\n ...\n+_rate_limiter: Dict[str, Dict[str, int]] = {}\n+RATE_LIMIT = 5\n+RATE_LIMIT_TIME_WINDOW = 60  # seconds\n+def rate_limiter(request: Request): ...\n-def create_item(item: ItemIn) -> Item:\n+def create_item(item: ItemIn, request: Request = Depends(rate_limiter)) -> Item: ..."}
+{"event": "verified", "ok": true, "problems": [], "files": {"app/main.py": {"added": 26, "deleted": 5}, "tests/test_items.py": {"added": 10, "deleted": 0}}, "tests_before": 6, "tests_after": 7, "pytest": "exit code 0: 7 passed, 2 warnings in 0.42s"}
+{"event": "done", "verified": true}
+```
+
+What the output shows:
+
+- **One record carries the whole story.** `SEMANTIC` merged three events into the first convention: Alice's failed episode, the coder's lesson that `fastapi-limiter` cannot be installed, and her feedback. That record now says to use the standard library only.
+- **The rejection changed the next attempt.** Bob's coder used `time` and a dictionary, added no package, and passed on the first test run. Alice's attempt had looped on `fastapi_limiter`.
+- **Bob's preferences are not preferences.** The one item is a `SEMANTIC` fact about his earlier request, from `/facts/dev-bob/`. He still has no `/prefs/dev-bob/` records.
+
+The listing after Bob's job, trimmed to the new records:
+
+```text
+=== actor dev-alice
+  /prefs/dev-alice/  (3 records)
+    [developer_preferences (USER_PREFERENCE)] 00:13:05 {"context":"Reviewing or implementing code changes that add rate limiting to the shop-api project","preference":"Rate limiting in shop-api must use only the sta...
+  /episodes/dev-alice/  (6 records)
+    [attempts (EPISODIC)] 22:49:30 {"title":"Restating Requests and Preferences as a Brief",...
+    [attempts (EPISODIC)] 00:07:02 {"title":"Acknowledgment-Only Responses to Development Change Requests",...
+
+=== actor dev-bob
+  /prefs/dev-bob/  (0 records)
+
+=== actor repo:yadv-arvind_shop-api
+  /prefs/repo:yadv-arvind_shop-api/  (2 records)
+    [developer_preferences (USER_PREFERENCE)] 00:13:07 {"context":"Reviewing or implementing rate limiting changes in the yadv-arvind/shop-api repository.","preference":"Rate limiting in yadv-arvind/shop-api must us...
+  /facts/repo:yadv-arvind_shop-api/  (10 records)
+    [repo_facts (SEMANTIC)] 00:13:06 The user requested a change to the repository yadv-arvind/shop-api to add rate limiting to the POST /items endpoint and a test for rate limiting on 2026-11-30. ...
+  /episodes/repo:yadv-arvind_shop-api/  (9 records)
+    [attempts (EPISODIC)] 23:03:28 {"title":"Fixed Routes Before Parameterized Routes in FastAPI","use_cases":"Goals asking to add or modify FastAPI endpoints in a repository, ...
+```
+
+- **The feedback reached both actors.** With `"scope": "repo"` the standard-library rule is a repository preference and fact, and it is also one of Alice's preferences, because the intake agent saved her words.
+- **Episodes reflect on the intake agent too.** Alice's reflections describe the intake step itself, "Restating Requests and Preferences as a Brief" from before the fix and "Acknowledgment-Only Responses" after it. The repository's reflections hold real conventions, such as declaring fixed routes before parameterised ones.
 
 ## Experiment 3: write, then read at once
 
-Record a lesson and query for it in the same second:
+Write one preference event, then poll for its record every second:
 
 ```bash
 uv run --no-project --with "bedrock-agentcore>=1.18.1" --with pyyaml python scripts/memory_records.py time --interval 1
 ```
 
-The first polls print `0 records`. This is why a job never sees the lessons and episode it wrote itself, and why a test that writes and then reads at once fails. Record the time it takes for the blog post.
+The first polls print `0 records`. You should see output like this, trimmed:
+
+```text
+event written for actor probe-<id>
+    0.3s  0 records in /prefs/probe-<id>/
+    1.7s  0 records in /prefs/probe-<id>/
+    ...
+   73.1s  0 records in /prefs/probe-<id>/
+   74.4s  1 records in /prefs/probe-<id>/
+         {"context":"Submitting or reviewing code changes in pull requests","preference":"Prefers pull requests that touch only one file",...
+extraction took about 74 seconds
+```
+
+The 55 polls before the record appeared found nothing.
+
+This is why a job never sees the lessons and episode it wrote itself, and why a test that writes and then reads at once fails. The strategies are not equally slow: in these runs `USER_PREFERENCE` and `SEMANTIC` took 60 to 75 seconds, and `EPISODIC` about 15 minutes.

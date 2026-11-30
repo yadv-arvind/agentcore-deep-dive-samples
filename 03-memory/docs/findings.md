@@ -70,6 +70,10 @@ The first try at Experiment 2 asked for rate limiting. The coder imported `fasta
 
 Checked offline, a Nova Pro agent told never to give up stopped at 4 test runs with `stop_reason: cancelled`, and the deadline raised `JobTimeout`. Rerun on the deployed stack, the same request ended in 69 seconds without reaching a limit. The model took a different path, and the check failed the job. Why the runtime session was terminated while it reported busy is not yet known.
 
+## Episodes reflect on the agent's own steps
+
+`EPISODIC` reflects on whatever an actor's events show. The intake agent's events are the developer's request and its reply, so Alice's reflections describe the intake step itself: "Restating Requests and Preferences as a Brief" from before the fix, and "Acknowledgment-Only Responses to Development Change Requests" after it. They are not about Alice. The session manager does not retrieve `/episodes/` for developers, so these records are stored but never reach a prompt. The repository's reflections are useful conventions, such as "Fixed Routes Before Parameterized Routes in FastAPI", because its events are about the code.
+
 ## Remaining risk
 
 Some risk remains. The planner writes the task titles, and a title could still name a preference, such as "Add endpoint with type hints". The intake reply is saved before the code sees it, so `reply_unexpected` reports a bad reply but cannot stop it from being stored.
