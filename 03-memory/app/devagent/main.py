@@ -31,7 +31,7 @@ os.environ.setdefault("AWS_REGION", os.environ.get("AWS_DEFAULT_REGION") or boto
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
 
 from agents.coder import coder
-from agents.intake import build_intake
+from agents.intake import build_intake, unexpected
 from agents.orchestrator import orchestrator
 from agents.planner import make_spec, planner
 from agents.reviewer import reviewer
@@ -81,11 +81,12 @@ def _recall(job: dict, mem: memory.Memory, request: str) -> str:
     job["status"] = "recalling"
     intake = build_intake(mem.session_manager())
     history = len(intake.messages)                           # restored from short-term memory for this session
-    brief = str(intake(f"Change request: {request}")).strip()
+    reply = str(intake(f"Change request: {request}")).strip()
     preferences = memory.injected_context(intake.messages)  # what the session manager retrieved for the developer
     conventions = mem.recall_conventions(request)
+    fields = {"reply_unexpected": reply[:300]} if unexpected(reply) else {}
     _emit(job, "memory_recalled", history_restored=history, preferences=preferences, conventions=conventions,
-          brief=brief[:600])
+          **fields)
     return "\n\n".join(part for part in (
         _bullets("Developer preferences, from memory:", preferences),
         _bullets("Repository conventions and earlier attempts, from memory:", conventions),
@@ -108,11 +109,14 @@ def _outcome(job: dict, report: dict | None) -> str:
     return " ".join(lines)
 
 
-def _record_episode(job: dict, mem: memory.Memory | None, request: str, report: dict | None) -> None:
+def _record_episode(job: dict, mem: memory.Memory | None, report: dict | None) -> None:
     if mem is None:
         return
+    # The task titles describe the change. The request is not used: it can hold the developer's own preferences,
+    # and the repository actor is shared by every developer.
+    change = "; ".join(job.get("tasks") or []) or "a change that failed before the spec was ready"
     try:
-        mem.record_episode(request, _outcome(job, report))
+        mem.record_episode(change, _outcome(job, report))
         _emit(job, "episode_recorded", actor=mem.repo_actor)
     except Exception as exc:                                 # memory must never fail a finished job
         _emit(job, "memory_error", step="record_episode", error=f"{type(exc).__name__}: {exc}")
@@ -153,7 +157,8 @@ def _run_job(job: dict, request: str, developer: str) -> None:
         invented = check_spec_paths(spec, files)
         if invented:
             raise RuntimeError("The spec refers to paths that do not exist, so the plan is probably invented: " + "; ".join(invented))
-        _emit(job, "spec_ready", tasks=[t.title for t in spec.tasks])
+        job["tasks"] = [t.title for t in spec.tasks]
+        _emit(job, "spec_ready", tasks=job["tasks"])
         tests_before = collect_tests()
         _emit(job, "baseline", tests=len(tests_before))
         job["status"] = "coding"
@@ -173,7 +178,7 @@ def _run_job(job: dict, request: str, developer: str) -> None:
         box.close()                                          # everything that needs the repo is done
         _emit(job, "changes", diff=report.pop("diff"))
         _emit(job, "verified", **report)
-        _record_episode(job, mem, request, report)
+        _record_episode(job, mem, report)
         job["verified"] = report["ok"]
         job["status"] = "done"
         _emit(job, "done", verified=report["ok"])
@@ -181,7 +186,7 @@ def _run_job(job: dict, request: str, developer: str) -> None:
         if box:
             box.close()
         job["error"] = f"{type(exc).__name__}: {exc}"
-        _record_episode(job, mem, request, None)
+        _record_episode(job, mem, None)
         job["status"] = "failed"
         _emit(job, "failed", error=job["error"])
     finally:
@@ -210,7 +215,8 @@ def _feedback(session_id: str, request: dict) -> dict:
     if scope == "repo":
         mem.record_feedback(text.strip())
         actors.append(mem.repo_actor)
-    return {"event": "feedback_recorded", "actors": actors, "history_restored": history, "reply": reply[:600]}
+    fields = {"reply_unexpected": reply[:300]} if unexpected(reply) else {}
+    return {"event": "feedback_recorded", "actors": actors, "history_restored": history, **fields}
 
 
 def _parse(payload) -> dict:

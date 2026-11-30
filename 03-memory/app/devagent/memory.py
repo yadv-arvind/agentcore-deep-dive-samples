@@ -117,10 +117,14 @@ class Memory:
         """Feedback about the repository from a developer. It becomes a repo convention, visible to everyone."""
         self._event(self.repo_actor, [(f"Feedback from {self.developer} on a change to {self.repo}: {text}", "USER")])
 
-    def record_episode(self, request: str, outcome: str) -> None:
-        """What the job was asked to do and how it went. The episodic strategy reflects on these across jobs."""
+    def record_episode(self, change: str, outcome: str) -> None:
+        """What the job changed and how it went. The episodic strategy reflects on these across jobs.
+
+        change is the spec's task titles, never the developer's request: a request can carry a personal
+        preference, such as "I always want type hints", and anything written here is shared with every developer.
+        """
         self._event(self.repo_actor, [
-            (f"Change request for {self.repo}: {request}", "USER"),
+            (f"Change to {self.repo}: {change}", "USER"),
             (outcome, "ASSISTANT"),
         ])
 
