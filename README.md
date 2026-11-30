@@ -7,7 +7,9 @@ Sample code for a deep dive into building agents with [Strands Agents](https://s
 | Path | What's inside |
 |:-----|:--------------|
 | [`00-strands-spec-coder/`](./00-strands-spec-coder/) | Planner, coder and reviewer agents that implement a change in a local repo, with an independent check of the result |
-| [`settings.py`](./settings.py) | Loads `.env` and `resources.yaml`. Every sample imports it with `from settings import settings`. |
+| [`01-runtime/`](./01-runtime/) | The same agents on AgentCore Runtime: a background job per session, streamed progress events, and session and rollback experiments |
+| [`02-code-interpreter/`](./02-code-interpreter/) | The repo moves into an AgentCore Code Interpreter sandbox. The agents read, write and test it there, and the check judges the result from Runtime. |
+| [`settings.py`](./settings.py) | Loads `.env` and `resources.yaml`. `00-strands-spec-coder/` imports it with `from settings import settings`. The deployed samples keep their own copy. |
 | [`resources.yaml`](./resources.yaml) | Non-secret settings: the Bedrock model ID |
 | [`.env.example`](./.env.example) | Template for the environment variables and secrets. Copy it to `.env`. |
 | [`requirements.txt`](./requirements.txt) | Pinned Python dependencies |
@@ -17,7 +19,9 @@ Sample code for a deep dive into building agents with [Strands Agents](https://s
 ## Finding things
 
 - **Start here** → [`00-strands-spec-coder/`](./00-strands-spec-coder/), the local multi-agent coder
-- **By tool** → Strands Agents: `00-strands-spec-coder/`
+- **In order** → `00-strands-spec-coder/` → `01-runtime/` → `02-code-interpreter/`. Each folder builds on the one before it and is a standalone copy.
+- **By AgentCore component** → Runtime: [`01-runtime/`](./01-runtime/) · Code Interpreter: [`02-code-interpreter/`](./02-code-interpreter/)
+- **By tool** → Strands Agents: all three folders
 
 More component folders are added as they are built.
 
@@ -25,9 +29,9 @@ More component folders are added as they are built.
 
 | Requirement | Needed for | Install |
 |:------------|:-----------|:--------|
-| Python 3.12 and [uv](https://astral.sh/uv) | `00-strands-spec-coder/` | `brew install uv` |
+| Python 3.12 and [uv](https://astral.sh/uv) | Every sample | `brew install uv` |
 | AWS CLI with credentials | Every sample | [Install the AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) |
-| Node.js 20 or later and the `@aws/agentcore` CLI | Later components, per `setup.sh` | `npm install -g @aws/agentcore` |
+| Node.js 20 or later and the `@aws/agentcore` CLI | `01-runtime/`, `02-code-interpreter/` | `npm install -g @aws/agentcore` |
 | GitHub CLI (`gh`) | Creating the target repo in `setup.sh` | `brew install gh` |
 
 Verify your AWS credentials:
@@ -37,6 +41,8 @@ aws sts get-caller-identity
 ```
 
 You also need access to Amazon Nova Pro on Amazon Bedrock in a US region. See [Bedrock model access](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html).
+
+`01-runtime/` and `02-code-interpreter/` deploy with the AgentCore CLI through CDK, so they also need a CDK-bootstrapped account and region. Each README lists its own prerequisites, including the exact CLI version it was run with.
 
 ## Quick start
 
@@ -52,7 +58,7 @@ uv pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Then follow [`00-strands-spec-coder/README.md`](./00-strands-spec-coder/README.md) to run the sample against a target repo.
+Then follow [`00-strands-spec-coder/README.md`](./00-strands-spec-coder/README.md) to run the sample against a target repo. Continue with [`01-runtime/README.md`](./01-runtime/README.md) and then [`02-code-interpreter/README.md`](./02-code-interpreter/README.md). Those two run from their own folders and bundle a snapshot of `shop-api`, so they do not need the local clone.
 
 [`setup.sh`](./setup.sh) lists the full setup commands from the start. Run them one at a time instead of executing the file:
 
@@ -72,7 +78,7 @@ Tests: 4 before, 6 after. pytest: 6 passed, 1 warning in 0.11s
 No problems found.
 ```
 
-The sample's README has the [full output](./00-strands-spec-coder/README.md#sample-run) of this run.
+The sample's README has the [full output](./00-strands-spec-coder/README.md#sample-run) of this run. The [`01-runtime`](./01-runtime/README.md) and [`02-code-interpreter`](./02-code-interpreter/README.md) READMEs show the streamed events of their own runs, ending in a `verified` event with the same checks.
 
 ## Configuration
 
@@ -84,9 +90,20 @@ Secrets go in `.env`, which git ignores. Everything else goes in `resources.yaml
 | `AWS_PROFILE` | `.env` | Optional. Commented out in `.env.example`. Set it only if you use a named profile. |
 | `model_id` | `resources.yaml` | Bedrock model ID, `us.amazon.nova-pro-v1:0` |
 
+`01-runtime/` and `02-code-interpreter/` deploy only their `app/devagent/` folder, so each keeps its own copy of `settings.py` and `resources.yaml` there. `02-code-interpreter/` adds a `code_interpreter` section to its copy.
+
 ## Clean up
 
-The samples in this repo deploy nothing. The setup steps create three things you may want to remove:
+`00-strands-spec-coder/` deploys nothing. `01-runtime/` and `02-code-interpreter/` each deploy a CloudFormation stack, which costs money while it exists. Delete the stacks you deployed:
+
+```bash
+aws cloudformation delete-stack --stack-name AgentCore-runtimedevagent-default --region <your-region>
+aws cloudformation delete-stack --stack-name AgentCore-codeinterpreter-default --region <your-region>
+```
+
+Each sample's README says what its stack holds and what remains after deletion. A stack deployed before the projects were renamed is named `AgentCore-devagentruntime-default`. Delete it the same way.
+
+The setup steps create three things you may want to remove:
 
 ```bash
 # The virtual environment and your local settings
@@ -108,6 +125,9 @@ rm -rf ../shop-api
 - [Strands Agents SDK for Python](https://github.com/strands-agents/sdk-python)
 - [Strands Agents tools](https://github.com/strands-agents/tools)
 - [Bedrock model access](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html)
+- [AgentCore Runtime](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agents-tools-runtime.html)
+- [AgentCore Code Interpreter](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/code-interpreter-tool.html)
+- [AgentCore CLI on GitHub](https://github.com/aws/agentcore-cli)
 
 ## License
 
