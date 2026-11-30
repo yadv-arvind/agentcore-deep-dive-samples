@@ -51,6 +51,7 @@ AgentCore Memory: devagent_memory
 | `app/devagent/agents/intake.py` | A tool-free agent that carries the session manager |
 | `app/devagent/tools/repo_memory.py` | The coder's `recall_repo_conventions` and `record_repo_lesson` tools |
 | `app/devagent/tools/implement_task.py` | Appends the recalled notes to every coder task, in code |
+| `app/devagent/limits.py` | Stops the coder after a fixed number of test runs per task, and fails a job that runs too long |
 | `app/devagent/main.py` | The `recalling` step, the episode record and the `feedback` action |
 | `scripts/memory_records.py` | Lists records by strategy, and times extraction |
 
@@ -271,6 +272,7 @@ A Runtime session keeps state in its microVM, but only until the idle timeout or
 | `lesson_recorded` | The coder called `record_repo_lesson` |
 | `episode_recorded` | The job's outcome was written to the repository actor |
 | `memory_error` | A memory call failed. The job carries on without it. |
+| `task_limit_reached` | The coder used its test runs or tool calls for one task and was stopped. The orchestrator gets the last test result. |
 | `feedback` action | Saves feedback for the developer, and with `"scope": "repo"` also for the repository. Returns `feedback_recorded`. |
 
 ### What changed from `02-code-interpreter`
@@ -283,6 +285,7 @@ A Runtime session keeps state in its microVM, but only until the idle timeout or
 | `agents/coder.py` | The two memory tools, and a prompt line about task notes and lessons |
 | `tools/implement_task.py` | Appends the recalled notes to the task |
 | `progress.py` | Emits `lesson_recorded` and `conventions_looked_up` |
+| `limits.py` | New. The per-task budget and the job time limit, enforced by hooks instead of the prompt. |
 | `settings.py`, `resources.yaml` | A `memory` section, and `MEMORY_DEVAGENT_MEMORY_ID` |
 | `scripts/memory_records.py` | New. Replaces `probe_sandbox.py`, which stays in `02-code-interpreter`. |
 
@@ -305,11 +308,16 @@ A Runtime session keeps state in its microVM, but only until the idle timeout or
 | `memory.default_developer` | `app/devagent/resources.yaml` | The developer when the payload names none, `dev-alice` |
 | `memory.*_namespace` | `app/devagent/resources.yaml` | Namespace templates. They must match `agentcore.json`. |
 | `memory.top_k`, `memory.relevance_score` | `app/devagent/resources.yaml` | Records per retrieval, `6`, and the score below which a record is dropped, `0.3` |
+| `limits.max_test_runs_per_task`, `limits.max_tool_calls_per_task` | `app/devagent/resources.yaml` | The coder's budget for one task, `4` test runs and `30` tool calls |
+| `limits.job_timeout_seconds` | `app/devagent/resources.yaml` | The longest a job may run, `600`. Past it, the job fails at the next model call. |
 | `eventExpiryDuration` | `agentcore/agentcore.json` | Days an event is kept, `30` |
 
 The `code_interpreter` settings are unchanged from [`02-code-interpreter`](../02-code-interpreter/README.md#configuration).
 
 ## Troubleshooting
+
+### Issue: `task_limit_reached`, or a job fails with `JobTimeout`
+**Solution**: The request needs something the sandbox cannot provide, often a package it cannot install, and the coder kept retrying. Read the `tests_failed` events for the cause, then change the request or the sandbox. Raise the values in `limits` only for a change that is large but possible.
 
 ### Issue: `memory_off` with `MEMORY_DEVAGENT_MEMORY_ID is not set`
 **Solution**: On a local run, export the memory ID from Step 2 before you start `agentcore dev`. On the deployed runtime, check that the deploy finished and that `agentcore status` shows the memory.

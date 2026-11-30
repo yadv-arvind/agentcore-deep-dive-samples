@@ -1,6 +1,6 @@
 # What the run found
 
-Findings from running the deployed [`03-memory`](../README.md) sample: a preference leak, an invented preference, and the episodic strategy's delay, with the fixes and a deployed run after them.
+Findings from running the deployed [`03-memory`](../README.md) sample: a preference leak, an invented preference, the episodic strategy's delay and a coder that looped past its attempt limit, with the fixes and deployed runs after them.
 
 Alice's preference reached the shared repository memory, and the intake agent invented a preference for Bob. Both are fixed, and a deployed run after the fixes is shown below. The run also showed why `EPISODIC` looked empty.
 
@@ -58,5 +58,18 @@ What the listing shows:
 - **Episodes are slow.** The `attempts` records are for the DELETE and cheapest jobs from the first run, written about 15 minutes after those sessions' last events. Records with a `title` and `use_cases` are reflections across episodes.
 
 The fixes stop new leaks. They do not remove records already extracted. To start clean, delete the stack and deploy again, which deletes the memory with its records.
+
+## The coder looped past its attempt limit
+
+The first try at Experiment 2 asked for rate limiting. The coder imported `fastapi_limiter`, which the sandbox cannot install, and rewrote and retested the same files for six minutes: 37 file writes and 19 failed test runs on the first task. Its prompt says to stop after 4 attempts, and Nova Pro ignored it. The runtime session was then terminated mid-job, and the log shows only `Session terminated, killing shell`. The job never reached its failure handler, so no episode was recorded, and its Code Interpreter session stayed open until it was stopped by hand.
+
+| Fix | Where |
+|:----|:------|
+| A hook on the coder allows 4 test runs and 30 tool calls per task, then cancels the next tool call and stops the coder with the last test result. The run emits `task_limit_reached`. | `limits.TaskBudget` |
+| A hook on every agent fails the job at the next model call once it has run 600 seconds. The job ends through the usual failure path, so the episode is recorded and the sandbox stops. | `limits.Deadline` |
+
+Checked offline, a Nova Pro agent told never to give up stopped at 4 test runs with `stop_reason: cancelled`, and the deadline raised `JobTimeout`. Rerun on the deployed stack, the same request ended in 69 seconds without reaching a limit. The model took a different path, and the check failed the job. Why the runtime session was terminated while it reported busy is not yet known.
+
+## Remaining risk
 
 Some risk remains. The planner writes the task titles, and a title could still name a preference, such as "Add endpoint with type hints". The intake reply is saved before the code sees it, so `reply_unexpected` reports a bad reply but cannot stop it from being stored.

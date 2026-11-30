@@ -38,13 +38,39 @@ Label each record with the strategy that wrote it. Note any preference that the 
 
 ## Experiment 2: a rejected approach
 
-Ask for rate limiting, then reject the result as a repository convention:
+Ask for rate limiting:
 
 ```bash
-agentcore invoke --session-id memory-session-alice-000000000000000010 --stream '{"action":"run","developer":"dev-alice","request":"Add rate limiting to POST /items, with a test"}'
-
-agentcore invoke --session-id memory-session-alice-000000000000000010 '{"action":"feedback","developer":"dev-alice","scope":"repo","text":"I rejected the rate limiting change because it added a dependency. Rate limiting in shop-api must use only the standard library."}'
+agentcore invoke --session-id memory-session-alice-000000000000000011 --stream '{"action":"run","developer":"dev-alice","request":"Add rate limiting to POST /items, with a test"}'
 ```
+
+A run on the deployed runtime, with the limits in place, ended in 69 seconds. You should see events like these, trimmed:
+
+```text
+{"event": "spec_ready", "tasks": ["Add rate limiting to POST /items endpoint", "Add test for rate limiting"]}
+{"event": "tests_failed", "summary": "exit code 2: 2 warnings, 1 error in 0.42s", "failures": ["E   ModuleNotFoundError: No module named 'fastapi_limiter'", "ERROR tests/test_items.py"]}
+{"event": "lesson_recorded", "lesson": "The tests failed because the fastapi-limiter library is not installed, and I was unable to install it."}
+{"event": "task_reviewed", "approved": true}
+{"event": "verified", "ok": false, "problems": ["tests/test_items.py lost more lines than it gained (+9 -51)", "tests that existed before are gone: tests/test_items.py::test_create_and_get_item, ...", "pytest fails"]}
+{"event": "episode_recorded", "actor": "repo:yadv-arvind_shop-api"}
+{"event": "done", "verified": false}
+```
+
+The coder reached for `fastapi_limiter`, which needs Redis and is not in the sandbox, and recorded that as a lesson. It also rewrote the test file and dropped six existing tests. The reviewer approved both tasks, and the check failed the job. The episode records the failure for the repository.
+
+Wait at least 90 seconds, so the session's microVM is gone, then check that the job's in-memory state is gone with it:
+
+```bash
+agentcore invoke --session-id memory-session-alice-000000000000000011 '{"action":"status"}'
+```
+
+Expect `{"status": "unknown", "events": []}`. Then reject the change as a repository convention, in the same session:
+
+```bash
+agentcore invoke --session-id memory-session-alice-000000000000000011 '{"action":"feedback","developer":"dev-alice","scope":"repo","text":"I rejected the rate limiting change because it added a dependency. Rate limiting in shop-api must use only the standard library."}'
+```
+
+`history_restored` above 0 shows short-term memory outliving the microVM: the new microVM rebuilt the intake agent's conversation from Memory events.
 
 Wait for the extraction time from Step 3, then ask again in a new session, as another developer:
 
