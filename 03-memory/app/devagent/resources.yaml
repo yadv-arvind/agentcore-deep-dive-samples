@@ -22,3 +22,9 @@ memory:
   # Retrieval: records below the relevance score are dropped.
   top_k: 6
   relevance_score: 0.3
+limits:
+  # Enforced in code by limits.py. The coder's prompt also says 4 attempts, but a model can ignore it.
+  max_test_runs_per_task: 4
+  max_tool_calls_per_task: 30
+  # The whole job, from the sandbox starting to the check. A normal job here takes under two minutes.
+  job_timeout_seconds: 600

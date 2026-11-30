@@ -35,6 +35,7 @@ from agents.intake import build_intake, unexpected
 from agents.orchestrator import orchestrator
 from agents.planner import make_spec, planner
 from agents.reviewer import reviewer
+import limits
 import memory
 import sandbox
 from progress import ProgressHook
@@ -60,6 +61,11 @@ def _emit(job: dict, name: str, **fields) -> None:
 _progress = ProgressHook(lambda name, **fields: _emit(_current["job"], name, **fields) if _current["job"] else None)
 for _agent in (orchestrator, coder, reviewer):
     _agent.hooks.add_hook(_progress)
+_emit_current = lambda name, **fields: _emit(_current["job"], name, **fields) if _current["job"] else None
+coder.hooks.add_hook(limits.TaskBudget(_emit_current))       # a fixed budget of test runs and tool calls per task
+_deadline = limits.Deadline()
+for _agent in (planner, orchestrator, coder, reviewer):
+    _agent.hooks.add_hook(_deadline)                         # the job time limit
 
 
 def _bullets(title: str, items: list[str]) -> str:
@@ -125,6 +131,7 @@ def _record_episode(job: dict, mem: memory.Memory | None, report: dict | None) -
 def _run_job(job: dict, request: str, developer: str) -> None:
     ping_task = app.add_async_task("devagent_build")        # /ping reports HealthyBusy until this completes
     _current["job"] = job
+    limits.start_job()
     box = None
     mem = None
     try:
@@ -194,6 +201,7 @@ def _run_job(job: dict, request: str, developer: str) -> None:
             box.close()                                      # a no-op when it is already stopped
         sandbox.activate(None)
         memory.activate(None)
+        limits.end_job()
         app.complete_async_task(ping_task)
 
 

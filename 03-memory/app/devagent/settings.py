@@ -17,6 +17,7 @@ settings = SimpleNamespace(
     model_id=_res["model_id"],
     code_interpreter=SimpleNamespace(**_res["code_interpreter"]),
     memory=SimpleNamespace(**_res["memory"]),
+    limits=SimpleNamespace(**_res["limits"]),
     # The deployed stack sets MEMORY_DEVAGENT_MEMORY_ID on the runtime. Set it yourself for local runs.
     # Without it the job runs with memory off.
     memory_id=os.environ.get("MEMORY_DEVAGENT_MEMORY_ID") or os.environ.get("MEMORY_ID"),
