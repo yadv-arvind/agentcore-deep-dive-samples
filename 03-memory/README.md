@@ -301,6 +301,18 @@ A Runtime session keeps state in its microVM, but only until the idle timeout or
 | A rejected approach | Feedback with `"scope": "repo"` steers the next attempt at the same change |
 | Write, then read at once | A record is not retrievable right after its event |
 
+## Extraction
+
+Each strategy turns events into records in the background: a model extracts candidate records from new messages, then consolidation merges each with related records already in the namespace. `EPISODIC` also reflects across finished episodes. [`docs/extraction.md`](docs/extraction.md) has the pipeline, what the runs showed and how to customize it.
+
+| You want to | Use | Notes |
+|:------------|:----|:------|
+| Pick strategies, names and namespaces | Built-in strategies in `agentcore.json` | What this sample does |
+| Add instructions to extraction, consolidation or reflection, or change the model | An override strategy, through the SDK or `UpdateMemory` | Appends up to 30,000 characters to the built-in prompt. CLI 0.31.1 cannot declare it in `agentcore.json`. |
+| Run your own extraction, for example with redaction first | A self-managed strategy | Memory triggers your pipeline through SNS and S3, and you write records with `BatchCreateMemoryRecords` |
+
+In the runs, records took 60 to 75 seconds, `EPISODIC` about 15 minutes, and consolidation merged three events into one convention.
+
 ## Data storage and security
 
 Short-term events and long-term records are stored inside AgentCore Memory, in the memory's region. You cannot point them at your own storage. [`docs/data-and-security.md`](docs/data-and-security.md) has the full notes.
@@ -367,6 +379,7 @@ This deletes the runtime, its execution role, the memory with all its events and
 ## Next steps
 
 - **Break it on purpose** → work through the [experiments](docs/experiments.md).
+- **Change what is remembered** → [extraction](docs/extraction.md): override prompts, models and self-managed strategies.
 - **Before real data** → read [data storage and security](docs/data-and-security.md): retention, encryption keys, access and redaction.
 - **See what a real run found** → [docs/findings.md](docs/findings.md): a preference leak and an invented preference, their fixes, and the episodic strategy's delay.
 - **Compare** → run the same request against [`02-code-interpreter`](../02-code-interpreter/) and see what the recalled notes change in the spec.
