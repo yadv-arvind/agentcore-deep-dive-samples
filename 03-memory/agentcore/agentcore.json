@@ -1,0 +1,71 @@
+{
+  "$schema": "https://schema.agentcore.aws.dev/v1/agentcore.json",
+  "name": "memory",
+  "version": 1,
+  "managedBy": "CDK",
+  "tags": {
+    "agentcore:created-by": "agentcore-cli",
+    "agentcore:project-name": "memory"
+  },
+  "runtimes": [
+    {
+      "name": "memory_devagent_sb",
+      "build": "CodeZip",
+      "entrypoint": "main.py",
+      "codeLocation": "app/devagent/",
+      "runtimeVersion": "PYTHON_3_14",
+      "networkMode": "PUBLIC",
+      "protocol": "HTTP",
+      "lifecycleConfiguration": {
+        "idleRuntimeSessionTimeout": 60
+      }
+    }
+  ],
+  "memories": [
+    {
+      "name": "devagent_memory",
+      "eventExpiryDuration": 30,
+      "strategies": [
+        {
+          "type": "SEMANTIC",
+          "name": "repo_facts",
+          "description": "Facts about each actor: repo conventions for a repo actor",
+          "namespaceTemplates": [
+            "/facts/{actorId}/"
+          ]
+        },
+        {
+          "type": "USER_PREFERENCE",
+          "name": "developer_preferences",
+          "description": "How each developer likes changes made",
+          "namespaceTemplates": [
+            "/prefs/{actorId}/"
+          ]
+        },
+        {
+          "type": "EPISODIC",
+          "name": "attempts",
+          "description": "What was tried and how it went",
+          "namespaceTemplates": [
+            "/episodes/{actorId}/{sessionId}/"
+          ],
+          "reflectionNamespaceTemplates": [
+            "/episodes/{actorId}/"
+          ]
+        }
+      ]
+    }
+  ],
+  "knowledgeBases": [],
+  "credentials": [],
+  "evaluators": [],
+  "onlineEvalConfigs": [],
+  "agentCoreGateways": [],
+  "policyEngines": [],
+  "configBundles": [],
+  "abTests": [],
+  "harnesses": [],
+  "datasets": [],
+  "capacityProviders": [],
+  "payments": []
+}
