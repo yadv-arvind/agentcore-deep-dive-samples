@@ -301,6 +301,21 @@ A Runtime session keeps state in its microVM, but only until the idle timeout or
 | A rejected approach | Feedback with `"scope": "repo"` steers the next attempt at the same change |
 | Write, then read at once | A record is not retrievable right after its event |
 
+## Data storage and security
+
+Short-term events and long-term records are stored inside AgentCore Memory, in the memory's region. You cannot point them at your own storage. [`docs/data-and-security.md`](docs/data-and-security.md) has the full notes.
+
+| Question | Answer | In this sample |
+|:---------|:-------|:---------------|
+| Where is the data? | Storage managed by the service, reachable only through the Memory APIs | `devagent_memory` in your region |
+| Can I set retention? | Events: `eventExpiryDuration`, 3 to 365 days. Records: `recordExpiryDurationDays` per strategy. | Events 30 days. Records not set. |
+| Is it encrypted at rest? | Yes, by default. `encryptionKeyArn` sets a customer managed KMS key. | Default key |
+| Who can read it? | IAM, optionally scoped to namespaces with `bedrock-agentcore:namespace` | Not scoped. Separation between developers is application logic. |
+| Is there tokenization or PII redaction? | No. Redact or tokenize before `CreateEvent`, for example with Amazon Bedrock Guardrails sensitive information filters or your own token vault. | None. Text enters through the intake agent and the three `record_*` methods in `memory.py`. |
+
+> [!IMPORTANT]
+> Whatever an event contains is stored and sent to the extraction model. Do not send secrets, credentials or personal data to this sample's agents unless you add a redaction step first.
+
 ## Configuration
 
 | Setting | Where | Description |
@@ -352,6 +367,7 @@ This deletes the runtime, its execution role, the memory with all its events and
 ## Next steps
 
 - **Break it on purpose** → work through the [experiments](docs/experiments.md).
+- **Before real data** → read [data storage and security](docs/data-and-security.md): retention, encryption keys, access and redaction.
 - **See what a real run found** → [docs/findings.md](docs/findings.md): a preference leak and an invented preference, their fixes, and the episodic strategy's delay.
 - **Compare** → run the same request against [`02-code-interpreter`](../02-code-interpreter/) and see what the recalled notes change in the spec.
 
