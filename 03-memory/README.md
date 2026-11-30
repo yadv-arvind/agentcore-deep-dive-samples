@@ -12,14 +12,14 @@ Give the coding agents from [`02-code-interpreter`](../02-code-interpreter/) dur
 | Complexity  | Intermediate |
 
 > [!NOTE]
-> The stack synthesizes with `agentcore deploy --dry-run`, and the new code was checked offline. Nothing in this folder has run against a real memory yet, so this README shows no sample output. Steps 2 to 5 are untested. Record what you see when you run them.
+> Steps 2, 4 and 5 and Experiment 1 were run against a deployed stack, and their output is shown below. Step 3 and Experiments 2 and 3 have not been run. The run found that a developer's preference could reach the shared repository memory, and that the intake agent could invent preferences. Both are fixed. The output in Steps 4 and 5 is from before the fixes, and [What the run found](docs/findings.md) has a deployed run after them.
 
 ## Overview
 
 - **The same agents and sandbox.** `02-code-interpreter` copied to this folder and deployed as its own stack, `AgentCore-memory-default`.
 - **One memory, three strategies.** `agentcore.json` declares `devagent_memory` with `SEMANTIC`, `USER_PREFERENCE` and `EPISODIC` strategies. The stack passes its ID to the runtime as `MEMORY_DEVAGENT_MEMORY_ID`.
 - **Two kinds of actor.** A developer is an actor, such as `dev-alice`. The repository is a second, synthetic actor, `repo:yadv-arvind_shop-api`. Preferences are stored under the developer and conventions under the repository.
-- **The developer side runs itself.** A small intake agent carries `AgentCoreMemorySessionManager`. It saves the developer's request as an event and injects that developer's preferences before each model call.
+- **The developer side runs itself.** A small intake agent carries `AgentCoreMemorySessionManager`. It saves the developer's request as an event and retrieves that developer's preferences before its model call. It only replies `Noted.`
 - **The repository side is explicit.** `main.py` recalls the repository's conventions before planning and records each job's outcome after the check. The coder gets two tools, `recall_repo_conventions` and `record_repo_lesson`.
 
 ## Architecture
@@ -100,7 +100,13 @@ agentcore deploy -v
 agentcore status
 ```
 
-A new memory takes a few minutes to become `ACTIVE`. Note its ID from `agentcore status`, and export it for the local run and the script:
+A new memory takes a few minutes to become `ACTIVE`. Its ID is the deployed name plus a suffix, `memory_devagent_memory-<suffix>`. Note it from `agentcore status`, or list it:
+
+```bash
+aws bedrock-agentcore-control list-memories --region <your-region> --query "memories[].[id,status]" --output table
+```
+
+Export it for the local run and the script:
 
 ```bash
 export AWS_REGION=<your-region>
@@ -115,7 +121,7 @@ The script writes one preference event for a throwaway actor, then polls until t
 uv run --no-project --with "bedrock-agentcore>=1.18.1" --with pyyaml python scripts/memory_records.py time
 ```
 
-Note the time it prints. Records appear seconds to a minute after an event, so a job never sees what it wrote itself. Leave at least that long between jobs in Step 4.
+Note the time it prints, and leave at least that long between jobs in Step 4. A job never sees what it wrote itself. In the run below, every record appeared 60 to 70 seconds after its event.
 
 ### 4. Run three jobs as one developer
 
@@ -129,7 +135,43 @@ agentcore invoke --session-id memory-session-alice-000000000000000002 --stream '
 agentcore invoke --session-id memory-session-alice-000000000000000003 --stream '{"action":"run","developer":"dev-alice","request":"Add a GET /items/cheapest endpoint, with a test"}'
 ```
 
-Look at the `memory_recalled` event in each run. In the first, `preferences` and `conventions` are empty. From the second on, `preferences` holds what the first request said, and `conventions` holds what the earlier jobs recorded.
+Look at the `memory_recalled` event in each run. You should see events like these, trimmed, with the memory ID redacted. The run predates the fixes in [What the run found](docs/findings.md), so its events carry a `brief` field that the current code no longer emits. The lines are decoded from the stream, as in `02-code-interpreter`.
+
+Job 1 starts from an empty memory, and the coder records one lesson. It took about 40 seconds:
+
+```text
+{"event": "memory_ready", "memory_id": "memory_devagent_memory-<suffix>", "developer": "dev-alice", "repo_actor": "repo:yadv-arvind_shop-api"}
+{"event": "memory_recalled", "history_restored": 0, "preferences": [], "conventions": [], "brief": "... Developer Preferences:\n- Always include type hints.\n- Include one test per endpoint."}
+{"event": "spec_ready", "tasks": ["Add GET /items/count endpoint", "Add test for GET /items/count endpoint"]}
+{"event": "lesson_recorded", "lesson": "Tests use FastAPI's TestClient and reset _items in each test."}
+{"event": "verified", "ok": true, "problems": [], "files": {"app/main.py": {"added": 5, "deleted": 0}, "tests/test_items.py": {"added": 8, "deleted": 0}}, "tests_before": 6, "tests_after": 7}
+{"event": "episode_recorded", "actor": "repo:yadv-arvind_shop-api"}
+{"event": "done", "verified": true}
+```
+
+Job 2 started 49 seconds after job 1 ended. It recalls Alice's preferences but no conventions:
+
+```text
+{"event": "memory_recalled", "history_restored": 0, "preferences": ["{\"context\":\"Implementing new API routes\",\"preference\":\"Include exactly one test for each endpoint\",...}", "{\"context\":\"Writing or modifying Python code\",\"preference\":\"Always include type hints\",...}", "The user wants one test per endpoint.", "The user always wants type hints in code."], "conventions": []}
+{"event": "changes", "diff": "+@app.delete(\"/items\")\n+def delete_all_items() -> dict[str, str]: ..."}
+{"event": "verified", "ok": true, "problems": [], "tests_before": 6, "tests_after": 7}
+```
+
+Job 3 recalls both:
+
+```text
+{"event": "memory_recalled", "history_restored": 0, "preferences": ["The user wants one test per endpoint.", "The user requested adding a DELETE /items endpoint that removes every item, along with a test for it (recorded 2026-11-30T17:02:46.559Z).", "The user always wants type hints in code.", ...], "conventions": ["The user requested a change to yadv-arvind/shop-api to add a GET /items/count endpoint that returns {\"count\": n}, with a test.", "The GET /items/count change to yadv-arvind/shop-api was verified, with tests passing ...", "The user's repository yadv-arvind/shop-api has tests that use FastAPI's TestClient and reset _items in each test.", "The user always wants type hints in code and one test per endpoint."]}
+{"event": "changes", "diff": "+@app.get(\"/items/cheapest\")\n+def get_cheapest_item() -> Item: ..."}
+{"event": "verified", "ok": true, "problems": [], "tests_before": 6, "tests_after": 7}
+```
+
+What the output shows:
+
+- **Preferences carry over.** Job 2 did not mention type hints or tests, and its `preferences` list both from memory. Every endpoint across the three jobs has a return type and one new test.
+- **The extraction delay is real.** Job 1's preference events were extracted in about 63 seconds, before job 2 recalled. Its episode was written 7 seconds before the job ended and extracted about 62 seconds later. That was 10 seconds after job 2's recall, so job 2 got no conventions.
+- **The coder's lesson reached the next job.** "Tests use FastAPI's TestClient and reset `_items` in each test" was recorded in job 1 and recalled as a convention in job 3.
+- **Both preference strategies store the same thing.** `USER_PREFERENCE` writes JSON with a context and categories, and `SEMANTIC` writes the same preference as a sentence. The session manager retrieves both namespaces, so each preference arrives twice. The `SEMANTIC` strategy also stored the job 2 request itself as a fact about Alice.
+- **`history_restored` is 0.** Each job used a new session, so there was no earlier conversation to restore.
 
 To run locally instead, start the dev server with the variables from Step 2 exported, and send the same payloads with the curl from [`02-code-interpreter`](../02-code-interpreter/README.md#2-run-it-locally):
 
@@ -143,7 +185,42 @@ agentcore dev --skip-deploy
 uv run --no-project --with "bedrock-agentcore>=1.18.1" --with pyyaml python scripts/memory_records.py list
 ```
 
-The script prints each actor's records by namespace, labelled with the strategy that wrote each: `developer_preferences (USER_PREFERENCE)`, `repo_facts (SEMANTIC)` or `attempts (EPISODIC)`.
+The script prints each actor's records by namespace, labelled with the strategy that wrote each: `developer_preferences (USER_PREFERENCE)`, `repo_facts (SEMANTIC)` or `attempts (EPISODIC)`. This listing ran after job 3, trimmed to 120 characters a record:
+
+```text
+=== actor dev-alice
+
+  /prefs/dev-alice/  (2 records)
+    [developer_preferences (USER_PREFERENCE)] 22:32:22 {"context":"Implementing new API routes","preference":"Include exactly one test for each endpoint",...
+    [developer_preferences (USER_PREFERENCE)] 22:32:22 {"context":"Writing or modifying Python code","preference":"Always include type hints",...
+
+  /facts/dev-alice/  (3 records)
+    [repo_facts (SEMANTIC)] 22:32:20 The user always wants type hints in code.
+    [repo_facts (SEMANTIC)] 22:32:20 The user wants one test per endpoint.
+    [repo_facts (SEMANTIC)] 22:33:55 The user requested adding a DELETE /items endpoint that removes every item, along with a test ...
+
+  /episodes/dev-alice/  (0 records)
+
+=== actor repo:yadv-arvind_shop-api
+
+  /prefs/repo:yadv-arvind_shop-api/  (1 records)
+    [developer_preferences (USER_PREFERENCE)] 22:32:57 {"context":"Adding or modifying endpoints and tests in the yadv-arvind/shop-api repository","preference":"Always wants type hints and one test per endpoint",...
+
+  /facts/repo:yadv-arvind_shop-api/  (5 records)
+    [repo_facts (SEMANTIC)] 22:32:57 The user always wants type hints in code and one test per endpoint.
+    [repo_facts (SEMANTIC)] 22:32:57 The user requested a change to yadv-arvind/shop-api to add a GET /items/count endpoint ...
+    [repo_facts (SEMANTIC)] 22:32:57 The GET /items/count change to yadv-arvind/shop-api was verified, with tests passing ...
+    [repo_facts (SEMANTIC)] 22:32:57 The user's repository yadv-arvind/shop-api has tests that use FastAPI's TestClient and reset _items in each test.
+    [repo_facts (SEMANTIC)] 22:34:30 The user requested a change to yadv-arvind/shop-api to add a DELETE /items endpoint ...
+
+  /episodes/repo:yadv-arvind_shop-api/  (0 records)
+```
+
+Matching each record to its strategy:
+
+- **`USER_PREFERENCE`** wrote one record per preference for Alice. It also wrote one for the repository actor, because job 1's episode repeated her request.
+- **`SEMANTIC`** wrote Alice's preferences again as sentences, and wrote each repository episode as facts: what was asked, and that it was verified.
+- **`EPISODIC`** had written nothing for either actor at the time of this listing, a few minutes after the last job, so conventions came from `SEMANTIC` only. Its records appeared about 15 minutes after each session's last event. [What the run found](docs/findings.md) shows them.
 
 ## How it works
 
@@ -164,7 +241,7 @@ The isolation is in the application, not in IAM. The runtime's role can read eve
 
 `AgentCoreMemorySessionManager` hooks into a Strands agent. It saves every message as an event for the configured actor and session. Before each model call it retrieves records from the namespaces in its `retrieval_config` and inserts them into the user message inside `<user_context>`.
 
-It saves every message, including tool calls and their results, as JSON. Attached to the planner or the coder, that would send file contents and pytest output to the strategies as if the developer had said them. So the sample gives the session manager to a separate intake agent with no tools. Its events hold only the developer's request and a short reply.
+It saves every message, including tool calls and their results, as JSON. Attached to the planner or the coder, that would send file contents and pytest output to the strategies as if the developer had said them. So the sample gives the session manager to a separate intake agent with no tools. Its events hold only the developer's request and the reply `Noted.` The reply carries nothing because it is saved too: an earlier version wrote a brief that summarised preferences, and Nova Pro invented some.
 
 `main.py` reads the injected `<user_context>` back out of the intake agent's messages and reports it as `preferences` in the `memory_recalled` event.
 
@@ -175,7 +252,7 @@ It saves every message, including tool calls and their results, as JSON. Attache
 | Before planning | Retrieve facts and episode reflections for the repository, using the request as the query | `Memory.recall_conventions` |
 | Each coder task | Append the recalled preferences and conventions to the task | `tools/implement_task.py` |
 | During a task | The coder may look up conventions or record one lesson | `tools/repo_memory.py` |
-| After the check | Write the request and the outcome, including problems and reviewer rejections | `Memory.record_episode` |
+| After the check | Write the spec's task titles and the outcome, including problems and reviewer rejections. Not the request, which can hold the developer's own preferences. | `Memory.record_episode` |
 
 The episode record runs in code after `verify.py`, so the repository learns from every job, including failed ones, whether or not the model calls a tool.
 
@@ -189,7 +266,7 @@ A Runtime session keeps state in its microVM, but only until the idle timeout or
 |:----------------|:--------|
 | `memory_ready` | The memory ID, the developer and the repository actor |
 | `memory_off` | `MEMORY_DEVAGENT_MEMORY_ID` is not set. The job runs without memory. |
-| `memory_recalled` | Restored history, the developer's preferences, the repository's conventions and the intake brief |
+| `memory_recalled` | Restored history, the developer's preferences and the repository's conventions. `reply_unexpected` when the intake agent said more than `Noted.` |
 | `conventions_looked_up` | The coder called `recall_repo_conventions`, and how many records it found |
 | `lesson_recorded` | The coder called `record_repo_lesson` |
 | `episode_recorded` | The job's outcome was written to the repository actor |
@@ -240,6 +317,9 @@ The `code_interpreter` settings are unchanged from [`02-code-interpreter`](../02
 ### Issue: `memory_recalled` is always empty
 **Solution**: Extraction is asynchronous. Wait for the time Step 3 measured, then list the records. If the list is empty too, compare the namespace templates in `resources.yaml` with those in `agentcore.json`. A namespace that does not match returns nothing, with no error.
 
+### Issue: `/episodes/...` has no records
+**Solution**: The episodic strategy writes about 15 minutes after a session's last event, much later than the preference and fact strategies. List the records again later.
+
 ### Issue: `"developer" must be letters, digits ...`
 **Solution**: The developer ID becomes a Memory actor ID. Use letters, digits, `-` and `_`, up to 64 characters.
 
@@ -262,6 +342,7 @@ This deletes the runtime, its execution role, the memory with all its events and
 ## Next steps
 
 - **Break it on purpose** → work through the [experiments](docs/experiments.md).
+- **See what a real run found** → [docs/findings.md](docs/findings.md): a preference leak and an invented preference, their fixes, and the episodic strategy's delay.
 - **Compare** → run the same request against [`02-code-interpreter`](../02-code-interpreter/) and see what the recalled notes change in the spec.
 
 ## Additional resources
