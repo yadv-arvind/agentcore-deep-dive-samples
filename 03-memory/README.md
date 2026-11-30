@@ -305,6 +305,25 @@ A Runtime session keeps state in its microVM, but only until the idle timeout or
 
 Each strategy turns events into records in the background: a model extracts candidate records from new messages, then consolidation merges each with related records already in the namespace. `EPISODIC` also reflects across finished episodes. [`docs/extraction.md`](docs/extraction.md) has the pipeline, what the runs showed and how to customize it.
 
+### Built-in strategies
+
+AgentCore Memory has four built-in strategies for long-term memory. Add them with `agentcore add memory --strategies`, or in `agentcore.json`. This sample uses three.
+
+| Strategy | What it extracts | Steps | Record example from this sample's runs | In this sample |
+|:---------|:-----------------|:------|:---------------------------------------|:---------------|
+| `SEMANTIC` | Facts and knowledge stated in the conversation | Extraction, consolidation | "The user's repository yadv-arvind/shop-api has tests that use FastAPI's TestClient and reset _items in each test." | `repo_facts`, in `/facts/{actorId}/` |
+| `USER_PREFERENCE` | Preferences and choices, as JSON with a context and categories | Extraction, consolidation | `{"context":"Writing or modifying Python code","preference":"Always include type hints",...}` | `developer_preferences`, in `/prefs/{actorId}/` |
+| `EPISODIC` | Episodes: the situation, intent, actions and outcome of each interaction. Reflections then draw lessons across episodes. | Extraction, consolidation, reflection | `{"title":"Fixed Routes Before Parameterized Routes in FastAPI",...}`, a reflection | `attempts`, episodes in `/episodes/{actorId}/{sessionId}/`, reflections in `/episodes/{actorId}/` |
+| `SUMMARIZATION` | A running summary of each session | Consolidation | | Not used. A job's session holds one request, so there is little to summarize. |
+
+How each one behaved in the runs:
+
+- **`SEMANTIC`** stored facts about every actor, including each developer's requests. It is the source of the repository's conventions.
+- **`USER_PREFERENCE`** stored each preference once per actor. `SEMANTIC` stored the same preference again as a sentence, so the session manager retrieves it twice.
+- **`EPISODIC`** wrote records about 15 minutes after a session's last event, against 60 to 75 seconds for the others. Its reflections on the repository are useful conventions. Its reflections on a developer describe the intake step, not the developer.
+
+### Customizing strategies
+
 | You want to | Use | Notes |
 |:------------|:----|:------|
 | Pick strategies, names and namespaces | Built-in strategies in `agentcore.json` | What this sample does |
