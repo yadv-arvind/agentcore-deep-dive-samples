@@ -1,0 +1,9 @@
+[project]
+name = "git-proxy"
+version = "0.1.0"
+description = "devagent's git proxy Lambda"
+requires-python = ">=3.13"
+dependencies = [
+    # GitHub's REST API, with GitHub App auth: the auth-app extra adds PyJWT and cryptography for the App's JWT.
+    "githubkit[auth-app] >= 0.17, < 0.18",
+]

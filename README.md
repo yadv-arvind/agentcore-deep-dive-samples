@@ -10,6 +10,7 @@ Sample code for a deep dive into building agents with [Strands Agents](https://s
 | [`01-runtime/`](./01-runtime/) | The same agents on AgentCore Runtime: a background job per session, streamed progress events, and session and rollback experiments |
 | [`02-code-interpreter/`](./02-code-interpreter/) | The repo moves into an AgentCore Code Interpreter sandbox. The agents read, write and test it there, and the check judges the result from Runtime. |
 | [`03-memory/`](./03-memory/) | AgentCore Memory gives the agents each developer's preferences, kept private, and each repository's conventions, shared by everyone who works on it |
+| [`04-gateway/`](./04-gateway/) | From a GitHub issue to a pushed branch with green CI: git through a private credential-brokering proxy, and CI and issue tools through AgentCore Gateway |
 | [`settings.py`](./settings.py) | Loads `.env` and `resources.yaml`. `00-strands-spec-coder/` imports it with `from settings import settings`. The deployed samples keep their own copy. |
 | [`resources.yaml`](./resources.yaml) | Non-secret settings: the Bedrock model ID |
 | [`.env.example`](./.env.example) | Template for the environment variables and secrets. Copy it to `.env`. |
@@ -20,9 +21,9 @@ Sample code for a deep dive into building agents with [Strands Agents](https://s
 ## Finding things
 
 - **Start here** → [`00-strands-spec-coder/`](./00-strands-spec-coder/), the local multi-agent coder
-- **In order** → `00-strands-spec-coder/` → `01-runtime/` → `02-code-interpreter/` → `03-memory/`. Each folder builds on the one before it and is a standalone copy.
-- **By AgentCore component** → Runtime: [`01-runtime/`](./01-runtime/) · Code Interpreter: [`02-code-interpreter/`](./02-code-interpreter/) · Memory: [`03-memory/`](./03-memory/)
-- **By tool** → Strands Agents: all four folders
+- **In order** → `00-strands-spec-coder/` → `01-runtime/` → `02-code-interpreter/` → `03-memory/` → `04-gateway/`. Each folder builds on the one before it and is a standalone copy.
+- **By AgentCore component** → Runtime: [`01-runtime/`](./01-runtime/) · Code Interpreter: [`02-code-interpreter/`](./02-code-interpreter/) · Memory: [`03-memory/`](./03-memory/) · Gateway: [`04-gateway/`](./04-gateway/)
+- **By tool** → Strands Agents: all five folders
 
 More component folders are added as they are built.
 
@@ -32,7 +33,8 @@ More component folders are added as they are built.
 |:------------|:-----------|:--------|
 | Python 3.12 and [uv](https://astral.sh/uv) | Every sample | `brew install uv` |
 | AWS CLI with credentials | Every sample | [Install the AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) |
-| Node.js 20 or later and the `@aws/agentcore` CLI | `01-runtime/`, `02-code-interpreter/`, `03-memory/` | `npm install -g @aws/agentcore` |
+| Node.js 20 or later and the `@aws/agentcore` CLI 0.31.1 | `01-runtime/`, `02-code-interpreter/`, `03-memory/` | `npm install -g @aws/agentcore@0.31.1` |
+| AgentCore CLI 1.5.0, run with `npx` | `04-gateway/` | No install: its README runs `npx -y @aws/agentcore@1.5.0` |
 | GitHub CLI (`gh`) | Creating the target repo in `setup.sh` | `brew install gh` |
 
 Verify your AWS credentials:
@@ -43,7 +45,7 @@ aws sts get-caller-identity
 
 You also need access to Amazon Nova Pro on Amazon Bedrock in a US region. See [Bedrock model access](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html).
 
-`01-runtime/`, `02-code-interpreter/` and `03-memory/` deploy with the AgentCore CLI through CDK, so they also need a CDK-bootstrapped account and region. Each README lists its own prerequisites, including the exact CLI version it was run with.
+`01-runtime/`, `02-code-interpreter/`, `03-memory/` and `04-gateway/` deploy with the AgentCore CLI through CDK, so they also need a CDK-bootstrapped account and region. Each README lists its own prerequisites, including the exact CLI version it was run with. `04-gateway/` uses CLI 1.x's project format, which CLI 0.31.1 cannot read, and `01-runtime/` to `03-memory/` use 0.x's, so keep 0.31.1 installed and run 1.5.0 for 04 through `npx`.
 
 ## Quick start
 

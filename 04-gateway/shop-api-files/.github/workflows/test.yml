@@ -1,0 +1,29 @@
+# Copy this file into the shop-api repository at .github/workflows/test.yml and push it to main yourself.
+# devagent cannot add it: its GitHub App has no Workflows permission, so GitHub refuses any push that changes it.
+#
+# CI runs one check the sandbox does not: ruff. A change can pass pytest in the sandbox and still fail here, which
+# is what the CI fix loop is for.
+name: test
+
+on:
+  push:
+    branches: [main, "devagent/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: uv sync --locked --group dev
+      - name: Lint
+        run: uvx ruff@0.17.3 check .
+      - name: Test
+        run: uv run pytest -q

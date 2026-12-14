@@ -1,0 +1,59 @@
+model_id: us.amazon.nova-pro-v1:0
+github:
+  # The repository devagent works on. Its conventions are stored in memory under the actor repo:<owner>_<name>.
+  repo: yadv-arvind/shop-api
+  # Every job pushes to <branch_prefix><job ID>. The git proxy refuses pushes to any other branch.
+  branch_prefix: devagent/
+  # Secrets Manager secret with the GitHub App's app_id and private_key, which the git proxy reads. README, Step 2.
+  app_secret_name: devagent/github-app
+  # The AgentCore Identity API key credential that holds the fine-grained token for the Tracker and CI targets.
+  # Its value goes in agentcore/.env.local; see the README, Step 4.
+  api_credential: github-api
+git:
+  # The sandbox has no git and no network. The harness downloads this Amazon Linux 2023 package, checks its
+  # SHA-256, uploads it and unpacks it into a user directory. The URL's blobstore path is the same SHA-256.
+  package_url: https://cdn.amazonlinux.com/al2023/blobstore/d16bc08a4def8729a665a1a46389482e6dba1c440abc3f45fd86e8851a437082/git-core-2.50.1-1.amzn2023.0.1.aarch64.rpm
+  package_sha256: d16bc08a4def8729a665a1a46389482e6dba1c440abc3f45fd86e8851a437082
+  package_arch: aarch64
+  # How long a job credential works. The harness also deletes it when the job ends.
+  credential_ttl_seconds: 3600
+  author: devagent <devagent@users.noreply.github.com>
+ci:
+  # After each push, the harness polls the CI tool until the run for that commit finishes.
+  poll_seconds: 15
+  wait_seconds: 600
+  # Rounds of "read the failing log, fix, push again" before the job gives up.
+  max_fix_rounds: 2
+  # Characters from the end of a failed CI job's log that the coder gets: the error and the summary are there.
+  log_chars: 4000
+network:
+  # Code Interpreter supports VPC mode only in some Availability Zones, listed by zone ID in the AgentCore VPC
+  # guide. These are us-east-1's. Change them when you deploy to another region.
+  availability_zone_ids: [use1-az1, use1-az2]
+code_interpreter:
+  # The deployed stack sets CODE_INTERPRETER_ID to its own VPC-mode interpreter. This is the fallback for local runs.
+  identifier: aws.codeinterpreter.v1
+  session_timeout_seconds: 3600
+  python: python3
+  # Modules that must already import in the sandbox. The sandbox has no network, so pip cannot add any.
+  packages: [fastapi, httpx]
+  # Modules copied from this container into the sandbox at start: pytest and its pure-Python dependencies.
+  upload_packages: [pytest, _pytest, pluggy, iniconfig, packaging, py]
+  # Try pip install for a missing module. It needs a custom interpreter with public network access.
+  install_missing: false
+memory:
+  # The developer a job runs as when the payload names none.
+  default_developer: dev-alice
+  # Namespace templates. They must match the strategies in agentcore/agentcore.json, or retrieval returns nothing.
+  preferences_namespace: /prefs/{actorId}/
+  facts_namespace: /facts/{actorId}/
+  episodes_namespace: /episodes/{actorId}/
+  # Retrieval: records below the relevance score are dropped.
+  top_k: 6
+  relevance_score: 0.3
+limits:
+  # Enforced in code by limits.py. The coder's prompt also says 4 attempts, but a model can ignore it.
+  max_test_runs_per_task: 4
+  max_tool_calls_per_task: 30
+  # The whole job, from the sandbox starting to the last CI result, including the waits for CI.
+  job_timeout_seconds: 2400

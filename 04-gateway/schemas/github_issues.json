@@ -1,0 +1,76 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "GitHub Issues, trimmed to two operations",
+    "version": "1.0.0",
+    "description": "Two operations from GitHub's REST API, enough to read a change request from an issue and report back on it. GitHub's full OpenAPI description has about a thousand operations; scripts/tool_cost.py compares the two."
+  },
+  "servers": [{"url": "https://api.github.com"}],
+  "paths": {
+    "/repos/{owner}/{repo}/issues/{issue_number}": {
+      "get": {
+        "operationId": "getIssue",
+        "summary": "Get one issue",
+        "description": "Get an issue's number, title, body (the change request, in Markdown), state and URL.",
+        "parameters": [
+          {"name": "owner", "in": "path", "required": true, "description": "The account that owns the repository, for example yadv-arvind.", "schema": {"type": "string"}},
+          {"name": "repo", "in": "path", "required": true, "description": "The repository name without the owner, for example shop-api.", "schema": {"type": "string"}},
+          {"name": "issue_number", "in": "path", "required": true, "description": "The issue number.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "The issue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "number": {"type": "integer"},
+                    "title": {"type": "string"},
+                    "body": {"type": "string", "nullable": true},
+                    "state": {"type": "string"},
+                    "html_url": {"type": "string"}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/issues/{issue_number}/comments": {
+      "post": {
+        "operationId": "createIssueComment",
+        "summary": "Comment on an issue",
+        "description": "Add a comment to an issue. Use it once per job to report what was done: the branch, the test and CI results, and anything left for a person to do.",
+        "parameters": [
+          {"name": "owner", "in": "path", "required": true, "description": "The account that owns the repository.", "schema": {"type": "string"}},
+          {"name": "repo", "in": "path", "required": true, "description": "The repository name without the owner.", "schema": {"type": "string"}},
+          {"name": "issue_number", "in": "path", "required": true, "description": "The issue number.", "schema": {"type": "integer"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["body"],
+                "properties": {"body": {"type": "string", "description": "The comment, in Markdown."}}
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The comment was created",
+            "content": {
+              "application/json": {
+                "schema": {"type": "object", "properties": {"id": {"type": "integer"}, "html_url": {"type": "string"}}}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

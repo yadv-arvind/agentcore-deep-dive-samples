@@ -1,0 +1,111 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "GitHub Actions, trimmed to three operations",
+    "version": "1.0.0",
+    "description": "Three read-only operations from GitHub's REST API: find the CI run for a commit, list its jobs, and download a failed job's log."
+  },
+  "servers": [{"url": "https://api.github.com"}],
+  "paths": {
+    "/repos/{owner}/{repo}/actions/runs": {
+      "get": {
+        "operationId": "listWorkflowRuns",
+        "summary": "List CI runs",
+        "description": "List the newest GitHub Actions runs for a repository, filtered by branch and commit. Each run has an id, status (queued, in_progress or completed) and conclusion (success, failure, or null while running).",
+        "parameters": [
+          {"name": "owner", "in": "path", "required": true, "description": "The account that owns the repository, for example yadv-arvind.", "schema": {"type": "string"}},
+          {"name": "repo", "in": "path", "required": true, "description": "The repository name without the owner, for example shop-api.", "schema": {"type": "string"}},
+          {"name": "branch", "in": "query", "required": false, "description": "Only runs for this branch.", "schema": {"type": "string"}},
+          {"name": "head_sha", "in": "query", "required": false, "description": "Only runs for this full 40-character commit SHA.", "schema": {"type": "string"}},
+          {"name": "per_page", "in": "query", "required": false, "description": "How many runs to return, newest first. Use 1 for the newest.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "The runs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "total_count": {"type": "integer"},
+                    "workflow_runs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {"type": "integer"},
+                          "name": {"type": "string"},
+                          "status": {"type": "string"},
+                          "conclusion": {"type": "string", "nullable": true},
+                          "head_sha": {"type": "string"},
+                          "html_url": {"type": "string"}
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/actions/runs/{run_id}/jobs": {
+      "get": {
+        "operationId": "listRunJobs",
+        "summary": "List a run's jobs",
+        "description": "List the jobs of one CI run, with each job's id, name, conclusion and steps.",
+        "parameters": [
+          {"name": "owner", "in": "path", "required": true, "description": "The account that owns the repository.", "schema": {"type": "string"}},
+          {"name": "repo", "in": "path", "required": true, "description": "The repository name without the owner.", "schema": {"type": "string"}},
+          {"name": "run_id", "in": "path", "required": true, "description": "The run's id, from listWorkflowRuns.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "The jobs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jobs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {"type": "integer"},
+                          "name": {"type": "string"},
+                          "conclusion": {"type": "string", "nullable": true},
+                          "steps": {
+                            "type": "array",
+                            "items": {"type": "object", "properties": {"name": {"type": "string"}, "conclusion": {"type": "string", "nullable": true}}}
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/actions/jobs/{job_id}/logs": {
+      "get": {
+        "operationId": "downloadJobLog",
+        "summary": "Download a job's log",
+        "description": "Download the plain-text log of one job, from listRunJobs. Logs can be long; the error and the test summary are at the end.",
+        "parameters": [
+          {"name": "owner", "in": "path", "required": true, "description": "The account that owns the repository.", "schema": {"type": "string"}},
+          {"name": "repo", "in": "path", "required": true, "description": "The repository name without the owner.", "schema": {"type": "string"}},
+          {"name": "job_id", "in": "path", "required": true, "description": "The job's id, from listRunJobs.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "200": {"description": "The log", "content": {"text/plain": {"schema": {"type": "string"}}}},
+          "302": {"description": "GitHub redirects to a temporary URL for the log"}
+        }
+      }
+    }
+  }
+}
