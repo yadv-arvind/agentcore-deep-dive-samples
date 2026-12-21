@@ -27,29 +27,42 @@ Take a GitHub issue to a tested, pushed branch with green CI. The sandbox uses r
 
 ### How a job works
 
-Code makes the fixed decisions (clone, verify, push, wait for CI), the agents do the judgement work, and the real GitHub credential never enters the sandbox.
+Blue steps are the harness: plain Python in `main.py` that runs them in this order every time. Orange steps are agents, where a model decides what to do.
 
 ```mermaid
 flowchart TB
-  dev([Developer: issue number]) --> h
-  subgraph APP[devagent]
-    h[Harness: fixed steps in code]
-    subgraph AG[Agents: judgement]
-      direction LR
-      pl[Planner] --> co[Coder] --> rv[Reviewer]
-      rp[Reporter]
-    end
-    h --> AG
-    h --> vf[Verify: diff and tests,<br/>judged outside the sandbox]
-  end
-  h <--> mem[(Memory:<br/>developer preferences,<br/>repo conventions)]
-  h --> gw[Gateway tools:<br/>read issue, read CI, comment]
-  AG --> sb[Sandbox:<br/>read, write, test]
-  h -- clone and push --> sb
-  sb -- job credential --> br[Git broker:<br/>checks repo and branch,<br/>swaps in the real token]
-  br --> gh[(GitHub: code, CI, issues)]
-  gw --> gh
+  s1["1. Read the issue"]:::code --> s2["2. Clone the repo into the sandbox"]:::code
+  s2 --> s3["3. Recall preferences and conventions"]:::code
+  s3 --> s4["4. Plan, write code, test, review"]:::agent
+  s4 --> s5["5. Verify the diff and tests"]:::code
+  s5 --> q1{"Passed?"}
+  q1 -- yes --> s6["6. Commit and push a devagent/ branch"]:::code
+  s6 --> s7["7. Wait for CI"]:::code
+  s7 --> q2{"CI failed, and<br/>fix rounds left?"}
+  q2 -- yes --> fix["Fix from the CI log"]:::agent
+  fix --> s5
+  q2 -- no --> s8["8. Record the outcome in memory"]:::code
+  q1 -- no --> s8
+  s8 --> s9["9. Comment on the issue"]:::agent
+  s9 --> s10["10. Revoke the job credential"]:::code
+  classDef code fill:#E6F1FB,stroke:#185FA5,color:#042C53
+  classDef agent fill:#FAEEDA,stroke:#854F0B,color:#412402
 ```
+
+| Step | Code in `app/devagent` | Goes through |
+|:-----|:-----------------------|:-------------|
+| 1 | `main._read_issue` | The gateway's `Tracker` target |
+| 2 | `Sandbox.clone` | The git proxy |
+| 3 | `main._recall`, with the intake agent and `REPO_MEMORY` | AgentCore Memory |
+| 4 | `orchestrator`, which calls the coder and reviewer | The sandbox |
+| 5 | `verify.verify`, judged in the Runtime, not the sandbox | The sandbox |
+| 6 | `Sandbox.commit_and_push` | The git proxy |
+| 7 | `main._wait_for_ci`, and `main._fix_from_ci` on failure | The gateway's `CI` target |
+| 8 | `main._record_episode` | AgentCore Memory |
+| 9 | `main._report`, with the reporter agent | The gateway's `Tracker` target |
+| 10 | `JobCredential.revoke`, in a `finally` block | DynamoDB |
+
+A job that raises an error skips to recording the failure, commenting on the issue and revoking the credential.
 
 ### AWS resources
 
