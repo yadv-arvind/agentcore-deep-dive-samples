@@ -25,27 +25,47 @@ Take a GitHub issue to a tested, pushed branch with green CI. The sandbox uses r
 
 ## Architecture
 
+### How a job works
+
+Code makes the fixed decisions (clone, verify, push, wait for CI), the agents do the judgement work, and the real GitHub credential never enters the sandbox.
+
+```mermaid
+flowchart TB
+  dev([Developer: issue number]) --> h
+  subgraph APP[devagent]
+    h[Harness: fixed steps in code]
+    subgraph AG[Agents: judgement]
+      direction LR
+      pl[Planner] --> co[Coder] --> rv[Reviewer]
+      rp[Reporter]
+    end
+    h --> AG
+    h --> vf[Verify: diff and tests,<br/>judged outside the sandbox]
+  end
+  h <--> mem[(Memory:<br/>developer preferences,<br/>repo conventions)]
+  h --> gw[Gateway tools:<br/>read issue, read CI, comment]
+  AG --> sb[Sandbox:<br/>read, write, test]
+  h -- clone and push --> sb
+  sb -- job credential --> br[Git broker:<br/>checks repo and branch,<br/>swaps in the real token]
+  br --> gh[(GitHub: code, CI, issues)]
+  gw --> gh
 ```
-agentcore invoke --runtime gateway_devagent --payload '{"action":"run","issue":3}'
-   │
-   ▼
-AgentCore Runtime session ── harness (main.py) and the agents from 03-memory
-   │  MCP over HTTPS, SigV4 with the runtime role            │ Code Interpreter API: start, write files, run commands
-   ▼                                                         ▼
-DevTools gateway (AWS_IAM inbound)          Sandbox: custom Code Interpreter, VPC mode, no internet route
-   ├─ Tracker target ─► api.github.com         │  git over HTTPS, Authorization: Bearer <job credential>
-   └─ CI target ──────► api.github.com         ▼
-      (OpenAPI, fine-grained token          execute-api VPC endpoint (the only way out of the VPC)
-       from AgentCore Identity)                │
-                                               ▼
-                                            Private REST API, accepts only that endpoint
-                                               │
-                                               ▼
-                                            Lambda git_proxy ── job credential table (DynamoDB)
-                                               │  checks credential, repo and refs; App token, contents:write
-                                               ▼
-                                            github.com/<owner>/shop-api.git ── ruleset: main needs a PR
-```
+
+### AWS resources
+
+![AWS architecture of 04-gateway: AgentCore Runtime, Memory, Gateway, Identity and a Code Interpreter in a private VPC, with a private API Gateway and Lambda as the git proxy](docs/images/aws-architecture.png)
+
+The diagram is editable in [`docs/images/aws-architecture.drawio`](docs/images/aws-architecture.drawio). It omits IAM roles, security groups and log delivery. Only the sandbox is inside the VPC, and its one way out is the `execute-api` endpoint. The Runtime is outside it and drives the sandbox through the AgentCore API.
+
+| Caller | May call | Enforced by |
+|:-------|:---------|:------------|
+| Runtime | Nova Pro, Memory, the `DevTools` gateway, the sandbox, `PutItem` and `DeleteItem` on the credential table | Its IAM execution role |
+| Gateway | The `github-api` credential in AgentCore Identity | Its IAM role |
+| Sandbox | HTTPS inside the VPC only | No internet route, security groups. It has no AWS role. |
+| Private API | Accepts only the VPC endpoint | Resource policy on `aws:SourceVpce` |
+| Git proxy Lambda | `GetItem` on the table, read the App key secret | Its IAM role |
+
+### Components
 
 | Component | Purpose |
 |:----------|:--------|
@@ -79,8 +99,8 @@ DevTools gateway (AWS_IAM inbound)          Sandbox: custom Code Interpreter, VP
 04 uses CLI 1.5's project format, and `01` to `03` use CLI 0.31.1's, so run 04's commands through `npx` and leave your installed CLI as it is:
 
 ```bash
-AC="npx -y @aws/agentcore@1.5.0"
-$AC --version
+ac() { npx -y @aws/agentcore@1.5.0 "$@"; }
+ac --version
 aws sts get-caller-identity
 ```
 
@@ -137,8 +157,8 @@ Both gateway targets read the token from Identity and send it as `Authorization:
 ### 5. Deploy (~15 min)
 
 ```bash
-$AC deploy
-$AC status
+ac deploy
+ac status
 ```
 
 The deploy creates the stack `AgentCore-gateway-default`. Export its outputs for the scripts:
@@ -153,7 +173,7 @@ export AGENTCORE_GATEWAY_DEVTOOLS_URL=$(out DevToolsUrl) GIT_PROXY_URL=$(out Git
 ### 6. Run a job on the issue
 
 ```bash
-$AC invoke --runtime gateway_devagent --session-id gateway-session-alice-0000000000000001 \
+ac invoke --runtime gateway_devagent --session-id gateway-session-alice-0000000000000001 \
   --payload '{"action":"run","issue":<issue-number>,"developer":"dev-alice"}'
 ```
 
@@ -265,7 +285,7 @@ An OpenAPI target turns each operation into a tool, and an agent sends every too
 
 | Unconfirmed | How you find out | If it fails |
 |:------------|:-----------------|:------------|
-| The deploy reads the token from `AGENTCORE_CREDENTIAL_GITHUB_API` in the environment | `$AC deploy` in Step 5 creates the `github-api` provider | Add `AGENTCORE_CREDENTIAL_GITHUB_API=<token>` to `agentcore/.env.local` and deploy again |
+| The deploy reads the token from `AGENTCORE_CREDENTIAL_GITHUB_API` in the environment | `ac deploy` in Step 5 creates the `github-api` provider | Add `AGENTCORE_CREDENTIAL_GITHUB_API=<token>` to `agentcore/.env.local` and deploy again |
 | A VPC-mode sandbox starts with no endpoints besides `execute-api` | `sandbox_started` in Step 6 | Add the endpoint the error names to `gateway-sample.ts` |
 | The gateway sends `Bearer` and the token with a space between | `issue_read` in Step 6 | Change `CredentialPrefix` in `gateway-sample.ts` |
 | GitHub accepts the gateway's requests without a `User-Agent` set by the spec | `issue_read` in Step 6 | GitHub returns `403` naming the header |
@@ -289,7 +309,7 @@ An OpenAPI target turns each operation into a tool, and an agent sends every too
 ## Troubleshooting
 
 ### Issue: `Project build cannot resolve credential "github-api" before its first deployment`
-**Solution**: `agentcore build` cannot synthesize the stack until the credential provider exists. Run `$AC deploy` with `AGENTCORE_CREDENTIAL_GITHUB_API` set, as in Steps 4 and 5.
+**Solution**: `agentcore build` cannot synthesize the stack until the credential provider exists. Run `ac deploy` with `AGENTCORE_CREDENTIAL_GITHUB_API` set, as in Steps 4 and 5.
 
 ### Issue: `git clone through the proxy failed` with `401`
 **Solution**: The job credential is unknown or expired. The proxy logs the reason to its log group, the one whose name contains `GitProxyLogs`. Check that `JOB_CREDENTIALS_TABLE` is the stack's table, and that the job started less than `git.credential_ttl_seconds` ago.

@@ -102,7 +102,7 @@
           {"name": "job_id", "in": "path", "required": true, "description": "The job's id, from listRunJobs.", "schema": {"type": "integer"}}
         ],
         "responses": {
-          "200": {"description": "The log", "content": {"text/plain": {"schema": {"type": "string"}}}},
+          "200": {"description": "The log, as plain text", "content": {"application/json": {"schema": {"type": "string"}}}},
           "302": {"description": "GitHub redirects to a temporary URL for the log"}
         }
       }
