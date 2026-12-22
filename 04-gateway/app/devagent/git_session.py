@@ -6,6 +6,7 @@ sandbox, one git command at a time. revoke() deletes the row, so the credential 
 if the expiry has not passed. A leaked credential can only reach the proxy, and only from the sandbox's VPC.
 """
 import hashlib
+import re
 import secrets
 import time
 import urllib.request
@@ -40,7 +41,9 @@ def git_package() -> bytes:
 
 def branch_for(job_id: str) -> str:
     """A new branch per job, so a second job in the same session never pushes onto the first one's branch."""
-    return f"{settings.github.branch_prefix}{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{job_id[:8]}"
+    # The end of the ID, because session IDs written by hand often share their start.
+    suffix = re.sub(r"[^A-Za-z0-9_-]", "-", job_id[-8:])
+    return f"{settings.github.branch_prefix}{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{suffix}"
 
 
 class JobCredential:

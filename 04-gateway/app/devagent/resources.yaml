@@ -17,7 +17,8 @@ git:
   package_arch: aarch64
   # How long a job credential works. The harness also deletes it when the job ends.
   credential_ttl_seconds: 3600
-  author: devagent <devagent@users.noreply.github.com>
+  # The commit author: your GitHub App's bot account. Its ID: gh api 'users/<app-slug>%5Bbot%5D' --jq .id
+  author: devagent-demo-app[bot] <369096971+devagent-demo-app[bot]@users.noreply.github.com>
 ci:
   # After each push, the harness polls the CI tool until the run for that commit finishes.
   poll_seconds: 15

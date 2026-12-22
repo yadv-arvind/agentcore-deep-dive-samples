@@ -13,7 +13,7 @@ Take a GitHub issue to a tested, pushed branch with green CI. The sandbox uses r
 | Complexity  | Advanced |
 
 > [!NOTE]
-> The stack synthesizes, the unit tests pass, and three parts ran against real AWS resources: the sandbox's git steps on a Code Interpreter (installing git, cloning `shop-api`, running its tests, sending the job credential as a header, pushing twice to one branch), and the repository memory search against `03-memory`'s deployed memory. The full stack has not been deployed yet, so this README shows no job output. The steps that only a deployment can check are in [To check on the first deploy](#to-check-on-the-first-deploy).
+> Deployed in us-east-1 and run against a real `shop-api` on 22 December 2026: a job took issue #1 to a pushed branch with green CI and a comment on the issue, in under two minutes. Not yet run: the CI fix loop (CI never failed) and the broker and inbound-auth experiments. See [Results snapshot](#results-snapshot).
 
 ## Overview
 
@@ -107,7 +107,44 @@ The diagram is editable in [`docs/images/aws-architecture.drawio`](docs/images/a
 - AWS credentials, Amazon Nova Pro model access in a US region and a CDK-bootstrapped account and region, as in [`01-runtime`](../01-runtime/README.md#prerequisites).
 - A region where Code Interpreter supports VPC mode. `network.availability_zone_ids` in `app/devagent/resources.yaml` lists us-east-1's supported zone IDs, `use1-az1` and `use1-az2`. For another region, take the zone IDs from the [AgentCore VPC guide](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agentcore-vpc.html).
 - A GitHub account that owns `shop-api`, the repository from the root [`setup.sh`](../setup.sh). `github.repo` in `resources.yaml` names it.
-- Your credentials also need `secretsmanager:CreateSecret` for Step 2.
+- Your credentials also need `secretsmanager:CreateSecret` for Step 2, and the deploy permissions below.
+
+<details>
+<summary>Deploy permissions a developer user needed on top of its AgentCore permissions</summary>
+
+Attach this as a managed policy. An inline policy may exceed the 2,048-character limit per user. Replace `<account-id>`, and the region if you use another. The CDK bootstrap roles can normally create almost anything in the account, so protect this user's keys as you would an administrator's, and detach the policy when you finish.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "cloudformation:*",
+      "Resource": [
+        "arn:aws:cloudformation:us-east-1:<account-id>:stack/CDKToolkit/*",
+        "arn:aws:cloudformation:us-east-1:<account-id>:stack/AgentCore-*/*"
+      ]
+    },
+    { "Effect": "Allow", "Action": "sts:AssumeRole", "Resource": "arn:aws:iam::<account-id>:role/cdk-hnb659fds-*" },
+    { "Effect": "Allow", "Action": "ssm:GetParameter", "Resource": "arn:aws:ssm:us-east-1:<account-id>:parameter/cdk-bootstrap/*" },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "xray:GetTraceSegmentDestination", "xray:UpdateTraceSegmentDestination",
+        "xray:GetIndexingRules", "xray:UpdateIndexingRule",
+        "logs:DescribeResourcePolicies", "logs:PutResourcePolicy", "logs:CreateLogGroup", "logs:PutRetentionPolicy",
+        "application-signals:StartDiscovery", "iam:CreateServiceLinkedRole"
+      ],
+      "Resource": "*"
+    }
+  ]
+}
+```
+
+Reading the git proxy's logs needs `logs:FilterLogEvents` as well, or use an administrator session.
+
+</details>
 
 04 uses CLI 1.5's project format, and `01` to `03` use CLI 0.31.1's, so run 04's commands through `npx` and leave your installed CLI as it is:
 
@@ -245,6 +282,10 @@ CLI v1 binds the gateway to the runtime: it sets `AGENTCORE_GATEWAY_DEVTOOLS_URL
 
 One part goes beyond the CLI: it sends an API key target's key as `x-api-key`, and its schema has no setting for the header. GitHub needs `Authorization: Bearer`, so `GatewaySample.sendGitHubTokenAsBearer` sets `CredentialParameterName` and `CredentialPrefix` on the targets that use the `github-api` credential.
 
+One gateway behaviour needs a workaround. A request-body field named `body` is sent as the whole request rather than as a field inside it, and GitHub's comment field has that name, so plain text is refused with `400 Problems parsing JSON`. `CommentBodyAsJson`, a Strands hook on the reporter agent (`BeforeToolCallEvent`), wraps the text as `{"body": ...}` before the tool runs.
+
+To see an error like this, set `exceptionLevel` to `DEBUG` on the gateway in `agentcore.json` and redeploy. With `NONE`, a failed call says only "An internal error occurred".
+
 ### Repository memory
 
 `memory.REPO_MEMORY` is a Strands `MemoryManager` over two read-only `AgentCoreMemoryStore`s: the repository actor's facts and its episodes. It serves the harness's recall before planning (`MemoryManager.search`) and gives the coder its `recall_repo_conventions` tool, which is `MemoryManager`'s search tool under that name.
@@ -294,15 +335,25 @@ schemas/github_issues.json       2 tools       1,095 characters  ~      274 toke
 
 An OpenAPI target turns each operation into a tool, and an agent sends every tool's definition with every model call. GitHub's full description would not fit in Nova Pro's context window at all.
 
-## To check on the first deploy
+## Results snapshot
 
-| Unconfirmed | How you find out | If it fails |
-|:------------|:-----------------|:------------|
-| The deploy reads the token from `AGENTCORE_CREDENTIAL_GITHUB_API` in the environment | `ac deploy` in Step 5 creates the `github-api` provider | Add `AGENTCORE_CREDENTIAL_GITHUB_API=<token>` to `agentcore/.env.local` and deploy again |
-| A VPC-mode sandbox starts with no endpoints besides `execute-api` | `sandbox_started` in Step 6 | Add the endpoint the error names to `gateway-sample.ts` |
-| The gateway sends `Bearer` and the token with a space between | `issue_read` in Step 6 | Change `CredentialPrefix` in `gateway-sample.ts` |
-| GitHub accepts the gateway's requests without a `User-Agent` set by the spec | `issue_read` in Step 6 | GitHub returns `403` naming the header |
-| The `CI` target follows GitHub's redirect for `downloadJobLog` | `ci_log_read` in Step 6 | The log comes back empty or as a redirect message |
+One job on 22 December 2026, for the issue "Add a GET /items/count endpoint" with the body `Add GET /items/count that returns {"count": n}, with a test.` The events are decoded from the stream and trimmed:
+
+```text
+{"event": "issue_read", "issue": 1, "title": "Add a GET /items/count endpoint"}
+{"event": "git_installed", "version": "git version 2.50.1"}
+{"event": "cloned", "commit": "17e1827d..."}
+{"event": "spec_ready", "tasks": ["Add GET /items/count endpoint", "Add test for GET /items/count endpoint"]}
+{"event": "task_reviewed", "approved": true}
+{"event": "verified", "ok": true, "tests_before": 6, "tests_after": 7}
+{"event": "pushed", "branch": "devagent/20261222-151501-00000007"}
+{"event": "ci_finished", "conclusion": "success"}
+{"event": "issue_commented", "issue": 1, "comments": 1}
+{"event": "done", "verified": true, "pushed": true, "ci": "success"}
+```
+
+> [!IMPORTANT]
+> Review the branch before you merge it. An earlier run of the same issue returned a bare number instead of `{"count": n}`, and still passed both the check and CI: neither compares the code with the wording of the issue.
 
 ## Configuration
 
@@ -326,6 +377,15 @@ An OpenAPI target turns each operation into a tool, and an agent sends every too
 
 ### Issue: `git clone through the proxy failed` with `401`
 **Solution**: The job credential is unknown or expired. The proxy logs the reason to its log group, the one whose name contains `GitProxyLogs`. Check that `JOB_CREDENTIALS_TABLE` is the stack's table, and that the job started less than `git.credential_ttl_seconds` ago.
+
+### Issue: `git clone through the proxy failed` with `502`
+**Solution**: The proxy Lambda raised an error. Read its log group, the one whose name contains `GitProxyLogs`. A `401 Unauthorized` from GitHub means the App ID and private key in `devagent/github-app` do not match: compare the key's SHA-256 fingerprint with the one on the App's page. A warm Lambda keeps the old key after you change the secret, so update any setting on the function, or redeploy a code change, to start a fresh one.
+
+### Issue: The job reports `issue_comment_missing`
+**Solution**: The event's `error` says why. With the gateway's default `exceptionLevel`, it reads "An internal error occurred". Set `exceptionLevel` to `DEBUG`, redeploy, and run again.
+
+### Issue: A delete or a failed deploy leaves the subnets and security group `DELETE_FAILED`
+**Solution**: The sandbox's network interfaces are released well after the sandbox is deleted. In the run for this README it took 30 minutes or more. Delete the stack again later, or add `--deletion-mode FORCE_DELETE_STACK` once it is `DELETE_FAILED`, then delete the leftover VPC in the console.
 
 ### Issue: `git push through the proxy failed` with `403`
 **Solution**: The push updated a ref other than the job's branch, or GitHub refused it. The proxy's log names the refs. A push that changes `.github/workflows/` is refused by GitHub, because the App has no Workflows permission.

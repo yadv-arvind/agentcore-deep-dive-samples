@@ -246,12 +246,18 @@ def _report(job: dict, gw: MCPClient, report: dict | None) -> None:
     }
     reporter = build_reporter(list(gw.list_tools_sync(tool_filters={"allowed": [COMMENT_TOOL]})))
     reporter(f"Owner: {owner}\nRepo: {name}\nIssue number: {job['issue']}\n\nFacts:\n{json.dumps(facts, indent=2)}")
-    calls = [block["toolUse"] for message in reporter.messages for block in message.get("content", [])
-             if "toolUse" in block and block["toolUse"]["name"] == COMMENT_TOOL]
-    if calls:
-        _emit(job, "issue_commented", issue=job["issue"], comments=len(calls))
+    # A call is not a comment: count only the comment tool's calls whose result succeeded.
+    blocks = [block for message in reporter.messages for block in message.get("content", [])]
+    calls = {block["toolUse"]["toolUseId"] for block in blocks
+             if "toolUse" in block and block["toolUse"]["name"] == COMMENT_TOOL}
+    results = [block["toolResult"] for block in blocks
+               if "toolResult" in block and block["toolResult"]["toolUseId"] in calls]
+    posted = sum(1 for result in results if result.get("status") != "error")
+    if posted:
+        _emit(job, "issue_commented", issue=job["issue"], comments=posted)
     else:
-        _emit(job, "issue_comment_missing", issue=job["issue"])
+        error = " ".join(c.get("text", "") for result in results[-1:] for c in result.get("content", []))
+        _emit(job, "issue_comment_missing", issue=job["issue"], error=error[:300] or "the comment tool was not called")
 
 
 def _run_job(job: dict, request: str, issue: int | None, developer: str) -> None:

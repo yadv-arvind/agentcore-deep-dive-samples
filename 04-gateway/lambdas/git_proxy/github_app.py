@@ -7,6 +7,7 @@ for, which for the proxy is contents: write.
 import json
 import os
 import time
+from datetime import datetime
 
 import boto3
 from githubkit import AppAuthStrategy, GitHub
@@ -45,6 +46,13 @@ def _installation_id(repo: str) -> int:
     return _installations[key]
 
 
+def _epoch(expires_at: str | datetime) -> float:
+    """A token's expiry as a Unix time. githubkit's InstallationToken model leaves it as ISO 8601 text."""
+    if isinstance(expires_at, str):
+        expires_at = datetime.fromisoformat(expires_at)
+    return expires_at.timestamp()
+
+
 def installation_token(repo: str, permissions: dict[str, str]) -> str:
     """The token string itself, for the git proxy to put in a git request. Cached until five minutes before expiry."""
     key = (repo.lower(), tuple(sorted(permissions.items())))
@@ -54,5 +62,5 @@ def installation_token(repo: str, permissions: dict[str, str]) -> str:
     app = GitHub(AppAuthStrategy(*_app_credentials()))
     token = app.rest.apps.create_installation_access_token(
         _installation_id(repo), data={"repositories": [split_repo(repo)[1]], "permissions": permissions}).parsed_data
-    _tokens[key] = (token.token, token.expires_at.timestamp())
+    _tokens[key] = (token.token, _epoch(token.expires_at))
     return token.token
