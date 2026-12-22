@@ -64,6 +64,8 @@ flowchart TB
 
 A job that raises an error skips to recording the failure, commenting on the issue and revoking the credential.
 
+For the full exchange between the parts, see the [sequence diagrams](docs/sequence-diagrams.md): one from the developer's view and one for the maintainer.
+
 ### AWS resources
 
 ![AWS architecture of 04-gateway: AgentCore Runtime, Memory, Gateway, Identity and a Code Interpreter in a private VPC, with a private API Gateway and Lambda as the git proxy](docs/images/aws-architecture.png)
