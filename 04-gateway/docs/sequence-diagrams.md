@@ -26,7 +26,7 @@ sequenceDiagram
   alt the change passes the check
     A->>GH: Push a devagent/ branch
     GH-->>A: CI result
-    opt CI fails, at most two times
+    opt CI fails: written, but the log download fails today
       Note over A: Reads the failing log and fixes<br/>the change
       A->>GH: Push the fix to the same branch
       GH-->>A: CI result
@@ -126,7 +126,7 @@ sequenceDiagram
     H->>G: CI___listWorkflowRuns
     G->>GH: GET runs
   end
-  opt CI failed, up to 2 rounds
+  opt CI failed: the log download fails today
     H->>G: CI___listRunJobs,<br/>CI___downloadJobLog
     G->>GH: GET jobs and log
     H->>AG: coder fixes, from<br/>the end of the log
@@ -156,7 +156,7 @@ A raised error skips the remaining steps: the harness stops the sandbox, records
 | Sandbox | `issue_read` | The custom Code Interpreter, its subnets and security groups | `sandbox.py` |
 | Clone or push | `credential_issued` | The log group whose name contains `GitProxyLogs` | `lambdas/git_proxy/` |
 | Agents | `cloned` | The `tests_failed` and `task_limit_reached` events | `agents/`, `limits.py` |
-| CI | `pushed` | The workflow run on GitHub | `main._wait_for_ci` |
+| CI | `pushed` | The workflow run on GitHub. A failed run ends the job at the log download: see the [known limit](../README.md#known-limits). | `main._wait_for_ci` |
 | Comment | `episode_recorded` | The `error` in `issue_comment_missing` | `main._report`, `agents/reporter.py` |
 
 ### Credentials in the flow

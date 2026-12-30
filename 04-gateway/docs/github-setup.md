@@ -71,7 +71,7 @@ When the token expires, create a new one, export it again and redeploy.
 
 ## 4. Add the CI workflow to shop-api
 
-The workflow runs `ruff` and `pytest` on `main`, on `devagent/**` branches and on pull requests. `ruff` is a check the sandbox does not run, so a change can fail in CI and exercise the fix loop.
+The workflow runs `ruff` and `pytest` on `main`, on `devagent/**` branches and on pull requests. `ruff` is a check the sandbox does not run, so a change can pass in the sandbox and still fail in CI. devagent detects that, but [cannot fix it yet](../README.md#known-limits).
 
 Pushing a workflow file over HTTPS with the GitHub CLI's login needs the `workflow` scope. An SSH remote does not. If you use HTTPS, add the scope first:
 

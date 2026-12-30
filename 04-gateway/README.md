@@ -13,7 +13,7 @@ Take a GitHub issue to a tested, pushed branch with green CI. The sandbox uses r
 | Complexity  | Advanced |
 
 > [!NOTE]
-> Deployed in us-east-1 and run against a real `shop-api` on 22 December 2026: a job took issue #1 to a pushed branch with green CI and a comment on the issue, in under two minutes. Not yet run: the CI fix loop (CI never failed) and the broker and inbound-auth experiments. See [Results snapshot](#results-snapshot).
+> Deployed in us-east-1 and run against a real `shop-api` in December 2026: a job took issue #1 to a pushed branch with green CI and a comment on the issue, in under two minutes. **The CI fix loop does not work**: the harness detects a failed run but cannot download its log through the gateway. See [Known limits](#known-limits). The broker and inbound-auth experiments have not been run. See [Results snapshot](#results-snapshot).
 
 ## Overview
 
@@ -21,7 +21,7 @@ Take a GitHub issue to a tested, pushed branch with green CI. The sandbox uses r
 - **Credentials stay outside the sandbox.** The sandbox holds only a job credential that works through the git proxy, for one repository and one branch, for at most an hour. The proxy swaps it for a GitHub App token. This is the pattern Claude Code on the web uses with its GitHub proxy.
 - **The sandbox has no internet.** It runs in VPC mode in private subnets with no NAT gateway. Its only route out is a private API Gateway endpoint in front of the proxy.
 - **Tools through one gateway.** The `DevTools` gateway, declared in `agentcore.json` and built by the AgentCore CLI, has two OpenAPI targets: `Tracker`, for GitHub Issues, and `CI`, for GitHub Actions. The harness calls them with Strands' `MCPClient`, signed with the runtime's IAM role.
-- **CI closes the loop.** When CI fails, the coder gets the end of the failing log and fixes the change, up to two rounds. The reporter agent then comments on the issue.
+- **CI is checked.** The harness waits for the run on the pushed commit, and the reporter agent comments the outcome on the issue. Fixing a failed run from its log is written but does not work yet: see [Known limits](#known-limits).
 
 ## Architecture
 
@@ -57,7 +57,7 @@ flowchart TB
 | 4 | `orchestrator`, which calls the coder and reviewer | The sandbox |
 | 5 | `verify.verify`, judged in the Runtime, not the sandbox | The sandbox |
 | 6 | `Sandbox.commit_and_push` | The git proxy |
-| 7 | `main._wait_for_ci`, and `main._fix_from_ci` on failure | The gateway's `CI` target |
+| 7 | `main._wait_for_ci`, and `main._fix_from_ci` on failure. The fix does not work yet: see [Known limits](#known-limits). | The gateway's `CI` target |
 | 8 | `main._record_episode` | AgentCore Memory |
 | 9 | `main._report`, with the reporter agent | The gateway's `Tracker` target |
 | 10 | `JobCredential.revoke`, in a `finally` block | DynamoDB |
@@ -240,7 +240,7 @@ A job that succeeds emits these events in order, with the `03-memory` events in 
 | `spec_ready` … `verified` | Planning, coding and the check, as in `03-memory` |
 | `pushed` | The branch and the commit pushed through the proxy |
 | `ci_started`, `ci_finished` | The CI run for that commit and its conclusion, from `CI___listWorkflowRuns` |
-| `ci_log_read` | CI failed: the coder got the end of the failed job's log, from `CI___listRunJobs` and `CI___downloadJobLog`. A fix round follows. |
+| `ci_log_read` | Not reached today: the log download fails. See [Known limits](#known-limits). |
 | `issue_commented` | The reporter posted the outcome on the issue |
 | `credential_revoked` | The job credential no longer works |
 | `done` | `verified`, `pushed` and `ci` |
@@ -300,7 +300,7 @@ Lessons are still recorded by a tool of our own, `record_repo_lesson`. An `Agent
 |:-----|:----|:----|
 | Read the issue | Harness, through `Tracker___getIssue` | Memory recall needs the request text before any agent runs |
 | Clone, push, wait for CI | Harness | They need no judgement, and the agents never get a git tool |
-| Fix a CI failure | Coder | It gets the end of the failed job's log, trimmed in code to `ci.log_chars` |
+| Fix a CI failure | Coder | Meant to get the end of the failed job's log, trimmed in code to `ci.log_chars`. See [Known limits](#known-limits). |
 | Comment on the issue | Reporter agent, with `Tracker___createIssueComment` as its only tool | Writing the summary is model work. A later module restricts which issue it may comment on with AgentCore Policy. |
 
 ### What changed from `03-memory`
@@ -326,7 +326,7 @@ Lessons are still recorded by a tool of our own, `record_repo_lesson`. An `Agent
 | The gateway's tools and semantic search | `uv run --no-project --with mcp-proxy-for-aws python scripts/tool_cost.py live --query "comment on an issue"` | The tools the gateway lists, and the ones search returns |
 | The broker holds | `cd app/devagent && uv run python ../../scripts/probe_broker.py` | No direct route to GitHub, `403` for `main` and tags, `401` after revoking |
 | Inbound auth | `curl -s -X POST "$AGENTCORE_GATEWAY_DEVTOOLS_URL" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'` | An unsigned request is refused |
-| The CI loop | An issue that passes pytest but fails ruff, such as "Add GET /items/count, and import json in app/main.py for later use" | `ci_log_read`, a fix round, and a second push |
+| A CI failure | An issue that passes pytest but fails ruff, such as "Add GET /items/total, and import json in app/main.py for later use" | `ci_finished` with `failure`, then the job fails at the log download |
 
 The tool cost result, from a run on 1 December 2026:
 
@@ -356,6 +356,23 @@ One job on 22 December 2026, for the issue "Add a GET /items/count endpoint" wit
 
 > [!IMPORTANT]
 > Review the branch before you merge it. An earlier run of the same issue returned a bare number instead of `{"count": n}`, and still passed both the check and CI: neither compares the code with the wording of the issue.
+
+## Known limits
+
+### The CI fix loop cannot read the log
+
+On 30 December 2026, an issue that asked for an unused import passed the sandbox tests and failed CI's lint, as intended:
+
+```text
+{"event": "pushed", "branch": "devagent/20261230-092436-00000008"}
+{"event": "ci_finished", "conclusion": "failure"}
+{"event": "issue_commented", "issue": 2, "comments": 1}
+{"event": "failed", "error": "RuntimeError: CI___downloadJobLog failed: An internal error occurred. Please retry later."}
+```
+
+Listing the runs and jobs works. `downloadJobLog` fails when called on its own too. GitHub answers it with a `302` redirect to a signed download address rather than the log, and the likely cause is that the gateway's OpenAPI target cannot follow it. This is not confirmed: the gateway was not run with `exceptionLevel` `DEBUG` for this call.
+
+The job fails cleanly: it comments the error on the issue and revokes its credential. The pushed branch stays, with the change that failed CI, so do not merge it. A likely fix is a Lambda target that follows the redirect and returns the end of the log.
 
 ## Configuration
 
