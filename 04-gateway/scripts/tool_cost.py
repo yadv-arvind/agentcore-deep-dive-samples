@@ -91,7 +91,12 @@ async def _live(args) -> None:
             print(f"{'all tools':40} {total:6,} characters  ~{tokens(total):,} tokens per model call")
             if args.query and any(t.name == SEARCH_TOOL for t in tools):
                 result = await session.call_tool(SEARCH_TOOL, {"query": args.query})
-                found = result.structuredContent or {}
+                found = result.structuredContent
+                if not found:                                   # the gateway may send the result as JSON text
+                    try:
+                        found = json.loads(result.content[0].text)
+                    except (IndexError, ValueError):
+                        found = {}
                 names = [t.get("name") for t in found.get("tools", [])] if isinstance(found, dict) else []
                 print(f"\nSemantic search for {args.query!r}: {names or [c.text[:300] for c in result.content]}")
 
